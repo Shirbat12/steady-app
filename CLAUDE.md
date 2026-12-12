@@ -23,4 +23,4 @@ Read `docs/BRIEF.md` first (product, decisions, data model, rules, coach tools, 
 - `pnpm --filter @steady/mcp inspect` (MCP Inspector)
 - `pnpm --filter @steady/web dev` (app)
 - `pnpm --filter @steady/worker sync:once` (Garmin sync once, after the client is implemented)
-- Database: `supabase start`, then `supabase db reset` applies `supabase/migrations` and `supabase/seed.sql`.
+- Database (needs Docker Desktop running; the Supabase CLI is a dev dependency): `pnpm exec supabase start`, then `pnpm exec supabase db reset` applies `supabase/migrations` and `supabase/seed.sql`.

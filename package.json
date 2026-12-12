@@ -15,6 +15,7 @@
     "lint": "pnpm -r lint"
   },
   "devDependencies": {
+    "supabase": "^3.6.0",
     "typescript": "^5.6.0"
   }
 }
