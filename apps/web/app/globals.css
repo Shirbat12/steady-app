@@ -1,0 +1,41 @@
+/* Design tokens from the Steady UX profile (dark-first). */
+:root {
+  --bg: #0e1013;
+  --surface: #181b20;
+  --raised: #22262d;
+  --border: #2a2e35;
+  --text: #f4f5f7;
+  --text-2: #9ba1ab;
+  --action: #d4ff3a;      /* primary actions only */
+  --on-action: #0e1013;
+  --coach: #a594ff;       /* everything from Coach */
+  --coach-bg: #1e1b30;
+  --success: #3ddc97;
+  --caution: #ffb547;
+  --radius-card: 20px;
+  --radius-btn: 14px;
+  --space: 8px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  padding: env(safe-area-inset-top) 0 calc(84px + env(safe-area-inset-bottom));
+}
+main { max-width: 480px; margin: 0 auto; padding: 24px 20px; display: flex; flex-direction: column; gap: 12px; }
+h1 { font-size: 28px; line-height: 34px; margin: 0; letter-spacing: -0.02em; }
+.card { background: var(--surface); border-radius: var(--radius-card); padding: 16px; }
+.coach-card { background: var(--coach-bg); border: 1px solid #3a3360; border-radius: var(--radius-card); padding: 16px; }
+.muted { color: var(--text-2); }
+.btn-primary {
+  display: flex; align-items: center; justify-content: center; min-height: 56px; width: 100%;
+  border: 0; border-radius: var(--radius-btn); background: var(--action); color: var(--on-action);
+  font-size: 17px; font-weight: 600; text-decoration: none;
+}
+label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-2); }
+input, select { min-height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); color: var(--text); padding: 0 12px; font-size: 16px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

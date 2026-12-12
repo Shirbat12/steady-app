@@ -1,0 +1,20 @@
+{
+  "name": "steady",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Steady: an AI-coached personal training app. Monorepo: web app (PWA), coach tools MCP server, Garmin sync worker, shared core.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}
