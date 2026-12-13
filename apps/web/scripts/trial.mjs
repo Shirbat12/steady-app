@@ -150,5 +150,50 @@ console.log('5. An updated week cannot overwrite the logged run');
   check('Monday run still 5 km', Number(mondayRun?.distance_km) === 5, mondayRun);
 }
 
+console.log('6. A gym workout started on the spot (not planned by Instinct)');
+{
+  const form = new FormData();
+  for (const [k, v] of [['title', 'Gym workout'], ['exercise', 'split_squat'], ['exercise', 'plank'], ['custom', 'Leg press'], ['custom', '']]) form.append(`_1_${k}`, v);
+  form.append('0', JSON.stringify([null, '$K1']));
+  const res = await fetch(`${BASE}/workout/new`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Next-Action': actionId('startGymWorkout'), Accept: 'text/x-component', Origin: BASE, Cookie: cookie }, body: form,
+  });
+  const to = res.headers.get('x-action-redirect') ?? '';
+  const sessionId = /\/session\/([0-9a-f-]{36})\/log/.exec(to)?.[1];
+  check('starting a gym workout opens the logger', !!sessionId, `${res.status} ${to}`);
+  const [s] = await rest(`planned_sessions?id=eq.${sessionId}&select=type,source,title,planned_exercises(name,exercise_id,position,rep_min,duration_s),workout_logs(id)`);
+  const ex = [...(s?.planned_exercises ?? [])].sort((a, b) => a.position - b.position);
+  check('it is a strength session marked as added by you, with today\'s exercises in order',
+    s?.type === 'strength' && s?.source === 'manual' && ex.map((e) => e.name).join('|') === 'Bulgarian split squat|Plank|Leg press'
+      && ex[1].duration_s === 30 && ex[2].exercise_id === null, s);
+  const logId = s?.workout_logs?.[0]?.id;
+  const saved = await call(`/session/${sessionId}/log`, 'saveSet', [{
+    workoutLogId: logId, exerciseId: 'split_squat', exerciseName: 'Bulgarian split squat', setNumber: 1, loadKg: 16, reps: 8, durationS: null, effort: 'good', clientId: 'trial-set-0001',
+  }]);
+  await call(`/session/${sessionId}/log`, 'saveSet', [{
+    workoutLogId: logId, exerciseId: 'split_squat', exerciseName: 'Bulgarian split squat', setNumber: 1, loadKg: 16, reps: 9, durationS: null, effort: 'hard', clientId: 'trial-set-0001',
+  }]);
+  const sets = await rest(`set_logs?workout_log_id=eq.${logId}&select=reps,effort`);
+  check('a set is saved, and saving it again updates it instead of adding one', saved.ok && sets.length === 1 && sets[0].reps === 9 && sets[0].effort === 'hard', sets);
+  const fin = await callForm(`/session/${sessionId}/log`, 'finishWorkout', [sessionId], { feel: 'just_right', rpe: '7', notes: '' });
+  const [after] = await rest(`planned_sessions?id=eq.${sessionId}&select=status`);
+  check('finishing marks it done', fin.redirect?.includes(`/session/${sessionId}`) && after?.status === 'done', { fin: fin.status, after });
+}
+
+console.log('7. A run that was not in the plan');
+{
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: process.env.STEADY_TIMEZONE || 'Asia/Jerusalem' }).format(new Date());
+  const r = await callForm('/workout/new', 'logUnplannedWorkout', [null], {
+    type: 'run', date: today, title: '', distance_km: '6.2', kind: 'easy', duration_min: '40', avg_hr: '', rpe: '5', feel: 'just_right', notes: 'ריצה ספונטנית',
+  });
+  const id = /\/session\/([0-9a-f-]{36})/.exec(r.redirect ?? '')?.[1];
+  const [s] = await rest(`planned_sessions?id=eq.${id}&select=type,source,status,distance_km,workout_logs(distance_km,duration_min,rpe,notes)`);
+  check('saved as a done run added by you, with what you did',
+    s?.type === 'run' && s?.source === 'manual' && s?.status === 'done' && Number(s?.workout_logs?.[0]?.distance_km) === 6.2 && s?.workout_logs?.[0]?.notes === 'ריצה ספונטנית', s ?? r.body.slice(0, 200));
+  const bad = await callForm('/workout/new', 'logUnplannedWorkout', [null], { type: 'run', date: today, duration_min: '40' });
+  check('a run without a distance is refused', bad.body.includes('How far did you run'), bad.body.slice(0, 200));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

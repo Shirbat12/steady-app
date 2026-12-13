@@ -24,6 +24,8 @@ export interface SessionView {
   exercises: (ImportExercise & { exerciseId: string | null; cues: string[]; plannedId: string })[];
   status: 'planned' | 'done' | 'partial' | 'skipped' | 'moved';
   editedAt: string | null;
+  /** 'import' (from Instinct) or 'manual' (added in Steady, e.g. a gym workout started on the spot). */
+  source: string;
   log: WorkoutLogView | null;
 }
 
@@ -78,6 +80,7 @@ export function toSessionView(s: any): SessionView {
       })),
     status: s.status,
     editedAt: s.edited_at,
+    source: s.source,
     log: l
       ? {
           id: l.id,
@@ -134,6 +137,7 @@ export function toCurrent(s: SessionView): CurrentSession {
     status: s.status,
     hasLog: s.log !== null,
     editedInSteady: s.editedAt !== null,
+    manual: s.source === 'manual',
   };
 }
 

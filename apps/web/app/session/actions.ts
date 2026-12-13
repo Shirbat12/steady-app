@@ -100,7 +100,7 @@ export async function finishWorkout(sessionId: string, form: FormData) {
     'finish',
   );
   must(
-    await d.from('planned_sessions').update({ status: (count ?? 0) >= planned ? 'done' : 'partial' }).eq('id', s.id).eq('athlete_id', athleteId()),
+    await d.from('planned_sessions').update({ status: s.source === 'manual' || (count ?? 0) >= planned ? 'done' : 'partial' }).eq('id', s.id).eq('athlete_id', athleteId()),
     'status',
   );
   revalidatePath('/', 'layout');

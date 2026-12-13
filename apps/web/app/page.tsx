@@ -95,6 +95,10 @@ export default async function TodayPage() {
         </div>
       ))}
 
+      <Link href="/workout/new" style={{ minHeight: 52, borderRadius: 14, border: '1px solid var(--border)', color: 'var(--text)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 600, textDecoration: 'none' }}>
+        ＋ Log a workout
+      </Link>
+
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
         {Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).map((date) => {
           const list = sessions.filter((s) => s.date === date);

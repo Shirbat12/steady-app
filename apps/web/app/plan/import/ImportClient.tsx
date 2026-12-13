@@ -13,7 +13,7 @@ const fmtValue = (v: unknown) => (v === null || v === undefined ? '—' : Array.
 
 function protectionText(i: PreviewItem): string | null {
   if (i.protection === 'logged') return 'Already logged: kept as it is.';
-  if (i.protection === 'manual_edit') return 'You edited this in Steady: your version is kept.';
+  if (i.protection === 'manual_edit') return i.current?.manual ? 'You added this in Steady: kept.' : 'You edited this in Steady: your version is kept.';
   if (i.protection === 'past') return 'This day is in the past: kept as it is.';
   return null;
 }

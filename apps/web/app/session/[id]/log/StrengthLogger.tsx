@@ -127,7 +127,7 @@ export function StrengthLogger({ sessionId, workoutLogId, startedAt, exercises }
         <span style={{ width: 64 }} />
       </div>
       <div style={{ height: 6, background: 'var(--raised)', borderRadius: 3 }}>
-        <div style={{ height: 6, borderRadius: 3, background: 'var(--action)', width: `${((ex + (active < 0 ? 1 : active / e.sets)) / exercises.length) * 100}%` }} />
+        <div style={{ height: 6, borderRadius: 3, background: 'var(--action)', width: `${((ex + (active < 0 ? 1 : active / exRows.length)) / exercises.length) * 100}%` }} />
       </div>
 
       <h1 dir="auto">{e.name}</h1>
@@ -159,6 +159,10 @@ export function StrengthLogger({ sessionId, workoutLogId, startedAt, exercises }
           }}>{r.done ? '✓' : ''}</span>
         </div>
       ))}
+
+      <button onClick={() => setRows((rs) => rs.map((r, i) => (i !== ex ? r : [...r, {
+          kg: r[r.length - 1]?.kg ?? '', amount: r[r.length - 1]?.amount ?? '', done: false, effort: null, clientId: newId(),
+        }])))} disabled={exRows.length >= 10} style={{ ...chip(false), flex: 'none' }}>+ Add set</button>
 
       {rest && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

@@ -386,6 +386,8 @@ export interface CurrentSession extends Omit<ImportSession, 'id'> {
   hasLog: boolean;
   /** Changed by hand in Steady since it was imported. */
   editedInSteady: boolean;
+  /** Added by the owner in Steady (e.g. a gym workout started on the spot): never matched, replaced or removed by an import. */
+  manual?: boolean;
 }
 
 export interface ReviewHistory {
@@ -481,7 +483,7 @@ function diffFields(current: CurrentSession, incoming: ImportSession): FieldChan
 
 function protectionOf(current: CurrentSession | null, date: string, today: string): Protection | null {
   if (current && (current.hasLog || ['done', 'partial', 'skipped'].includes(current.status))) return 'logged';
-  if (current?.editedInSteady) return 'manual_edit';
+  if (current?.editedInSteady || current?.manual) return 'manual_edit';
   if (date < today) return 'past';
   return null;
 }
@@ -558,7 +560,7 @@ export function previewWeek(week: ImportWeek, ctx: PreviewContext): WeekPreview 
   // 2. Sessions without a match: same date and type, when exactly one candidate exists.
   for (const s of week.sessions) {
     if (pairs.get(s)) continue;
-    const candidates = [...unmatched].filter((x) => x.date === s.date && x.type === s.type && !week.sessions.some((o) => o.id === x.externalId));
+    const candidates = [...unmatched].filter((x) => !x.manual && x.date === s.date && x.type === s.type && !week.sessions.some((o) => o.id === x.externalId));
     if (candidates.length === 1) {
       unmatched.delete(candidates[0]!);
       pairs.set(s, candidates[0]!);

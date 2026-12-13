@@ -207,6 +207,20 @@ describe('previewWeek: what is new or changing', () => {
     expect(p.items.find((i) => i.key === 'w51-sat-run')!.changes).toEqual([{ field: 'title', from: 'Long one', to: 'Long run' }]);
   });
 
+  it('a workout the owner added in Steady is never matched to, replaced or removed by an import', () => {
+    const week = parsedWeek();
+    const gym: CurrentSession = {
+      date: '2026-12-15', type: 'strength', title: 'Gym workout', durationMin: 45, startTime: null, intensity: null, notes: null, run: null,
+      exercises: [], dbId: 'db-gym', externalId: null, status: 'planned', hasLog: false, editedInSteady: false, manual: true,
+    };
+    const p = previewWeek(week, ctx({ current: [gym] }));
+    // Instinct's Tuesday strength is added, not matched to the owner's own workout on the same day.
+    expect(p.items.find((i) => i.key === 'w51-tue-strength')!.kind).toBe('added');
+    const own = p.items.find((i) => i.key === 'db:db-gym')!;
+    expect(own).toMatchObject({ kind: 'removed', protection: 'manual_edit', applyByDefault: false });
+    expect(resolveWeekImport(p).remove).toEqual([]);
+  });
+
   it('warns when the file is older than the one already applied', () => {
     const p = previewWeek(parsedWeek(), ctx({ lastApplied: { fileHash: 'other', generatedAt: '2026-12-13T20:00:00+02:00' } }));
     expect(p.notices.map((n) => n.code)).toContain('OLDER_FILE');

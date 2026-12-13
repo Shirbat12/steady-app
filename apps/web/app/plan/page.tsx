@@ -42,6 +42,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
       })}
 
       <Link className="btn-primary" href="/plan/import" style={{ marginTop: 12 }}>Import from Instinct</Link>
+      <Link href="/workout/new" style={{ minHeight: 52, borderRadius: 14, border: '1px solid var(--border)', color: 'var(--text)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 600, textDecoration: 'none' }}>
+        ＋ Log a workout
+      </Link>
     </main>
   );
 }
