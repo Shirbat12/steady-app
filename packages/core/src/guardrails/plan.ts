@@ -38,6 +38,8 @@ export interface PlanLimits {
   maxWeeksWithoutDeload: number;
   maxSetsPerMusclePerWeek: number;
   maxSetsPerSession: number;
+  /** Minutes a session may run over the athlete's chosen session length. */
+  sessionMinutesBuffer: number;
 }
 
 export const DEFAULT_PLAN_LIMITS: PlanLimits = {
@@ -48,6 +50,7 @@ export const DEFAULT_PLAN_LIMITS: PlanLimits = {
   maxWeeksWithoutDeload: 6,
   maxSetsPerMusclePerWeek: 22,
   maxSetsPerSession: 30,
+  sessionMinutesBuffer: 5,
 };
 
 export interface PlanContext {
@@ -169,8 +172,9 @@ export function checkPlan(plan: WeekPlan, ctx: PlanContext): CheckResult {
     }
   }
 
+  // Owner decision 2026-12-13: a reminder for the coach, never a block.
   if (!plan.isDeload && ctx.weeksSinceDeload >= limits.maxWeeksWithoutDeload) {
-    violations.push({ code: 'DELOAD_DUE', message: `${ctx.weeksSinceDeload} weeks since the last deload; this week must be a deload (isDeload: true, about 40-50% fewer sets).` });
+    warnings.push({ code: 'DELOAD_DUE', message: `${ctx.weeksSinceDeload} weeks since the last deload; consider making this week a deload (isDeload: true, about 40-50% fewer sets) unless recovery looks good.` });
   } else if (!plan.isDeload && ctx.weeksSinceDeload === limits.maxWeeksWithoutDeload - 1) {
     warnings.push({ code: 'DELOAD_NEXT_WEEK', message: 'A deload is due next week.' });
   }

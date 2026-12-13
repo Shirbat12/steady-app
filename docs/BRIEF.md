@@ -20,6 +20,11 @@ Steady is a personal training app where an **AI coach ("Coach") is the trainer**
 | Meals / training time | 3 meals a day; training time varies. Both are editable in **Settings** (every onboarding answer must be editable in Settings) |
 | Language | English |
 | Coach persona | Name "Coach". Calm and encouraging; **firm accountability** on missed sessions; explains the science behind every change |
+| Guardrail limits (2026-12-13) | Plan and nutrition limits are **owner-editable** in `settings.limits` (defaults in `packages/core`, bounds-checked by `parseOwnerLimits`). The coach can never change them |
+| Deload (2026-12-13) | An overdue deload is a **warning** for the coach, never a block |
+| At-risk nutrition (2026-12-13) | **Removed**: no `nutrition_at_risk` flag, no hidden numbers, no eating-related red-flag category. Single-user decision; revisit before anyone else uses the app |
+| Audit (2026-12-13) | Every coach write records `coach_changes`. Plan and nutrition writes need why + science; messages, check-ins and reviews get an automatic why. A paused coach may still send `chat` messages |
+| Training types (2026-12-13) | Multi-sport: running (race prep; Coach writes the full race plan), pilates and yoga (Coach schedules and counts them, no routines), plus strength. Design in progress, see STATUS.md |
 
 ## 3. Architecture and stack
 
@@ -44,8 +49,8 @@ All tables have `athlete_id uuid` (FK to `auth.users`) unless noted. RLS: athlet
 
 | Table | Key columns / notes |
 | --- | --- |
-| `profiles` | sex, birth_date, height_cm, weight_kg, goal (strength, fat_loss, muscle_gain, pain_free, habit, performance), experience, activity_level, `nutrition_at_risk` bool |
-| `settings` | days_per_week, session_minutes, preferred_days[], training_time (morning, midday, evening, **varies**), meals_per_day (**3**), meal_hours[] (8,13,19), training_location, equipment[], dietary_tags[], units, reminder_times[], quiet_hours, coach_name, coach_personality, missed_session_style, explain_science |
+| `profiles` | sex, birth_date, height_cm, weight_kg, goal (strength, fat_loss, muscle_gain, pain_free, habit, performance), experience, activity_level |
+| `settings` | days_per_week, session_minutes, preferred_days[], training_time (morning, midday, evening, **varies**), meals_per_day (**3**), meal_hours[] (8,13,19), training_location, equipment[], dietary_tags[], units, reminder_times[], quiet_hours, coach_name, coach_personality, missed_session_style, explain_science, limits (jsonb: owner-editable guardrail limits) |
 | `intake_answers` | question_key, answer jsonb (raw onboarding answers) |
 | `health_flags` | source (health_screen, red_flag, owner), description, status open/cleared. **Any open flag blocks publishing** |
 | `injuries` | body_area, notes, excluded_exercise_ids[], active |
@@ -77,7 +82,7 @@ A trigger on `auth.users` insert creates `profiles`, `settings`, `coach_state` r
 - Floor: never below max(BMR, 1500 male / 1200 female).
 - Protein first (default 1.8 g/kg; allowed 1.2-2.5), fat 27% of kcal (never < 20%), carbs = remainder.
 - Return a plain-language `explanation[]` (shown as the science).
-- Weekly recalibration: compare 2-week weight trend vs expected; change kcal at most ±10% per step (7700 kcal/kg).
+- Weekly recalibration: compare 2-week weight trend vs expected; change kcal at most ±10% per step by default (owner limit; 7700 kcal/kg).
 - **Test case:** male, 35, 180 cm, 82 kg, moderate, fat_loss → BMR 1775, burn 2751, **2340 kcal, 148 g protein, 280 g carbs, 70 g fat**.
 
 **Per-meal split**
@@ -85,7 +90,7 @@ A trigger on `auth.users` insert creates `profiles`, `settings`, `coach_state` r
 - Training time varies: if the day's session time is known (planned_start or logged start), the post-workout meal = first meal at least 30 min after the session ends (using meal_hours); the meal before it = pre-workout. Carb weights pre 1.4 / post 1.6 / other 1; fat weights pre 0.4 / post 0.8 / other 1. Unknown time or rest day → even split.
 - Use largest-remainder rounding so meal totals equal the daily totals exactly.
 
-**Nutrition guardrails** (refuse save): at-risk athlete (no numbers at all), below floor, > ±10% change vs active target, fat < 20%, protein outside 1.2-2.5 g/kg. Warn if macros don't add up within 3%.
+**Nutrition guardrails** (refuse save): below floor, > ±10% change vs active target, fat < 20%, protein outside 1.2-2.5 g/kg (change and protein are owner limits; these are the defaults). Warn if macros don't add up within 3%.
 
 **Plan guardrails** (`checkPlan`, refuse publish/update on any violation)
 - Coach paused → refuse. Open health flag → refuse.
@@ -94,15 +99,16 @@ A trigger on `auth.users` insert creates `profiles`, `settings`, `coach_state` r
 - Load jump vs heaviest working load in last 28 days: max(2.5 kg, min(+10%, +5 kg)).
 - Weekly total sets +20% max vs previous published week (unless deload).
 - <= 22 sets per muscle group per week; <= 30 sets per session; valid sets/reps.
-- Deload required after 6 consecutive non-deload weeks (warn at 5).
+- Deload reminder (warning only) after 6 consecutive non-deload weeks, and at 5.
+- All numeric limits above are defaults; the owner overrides them in `settings.limits`.
 
 **Progression** (double progression, returns action + reason + science text): pain flag → swap; all working sets at rep_max with no "hard" → +increment_kg; most sets below rep_min → -5%; else hold.
 
-**Red flags**: regex detector on athlete text for cardiac (chest pain, palpitations, breathless), neuro (faint, dizzy, numb), injury (sharp pain, pop, swelling, can't bear weight), eating (purging, starving, bingeing), pregnancy, mental health (self-harm). Each category has a fixed safe reply (never improvised). Normal soreness must not trigger.
+**Red flags**: regex detector on athlete text for cardiac (chest pain, palpitations, breathless), neuro (faint, dizzy, numb), injury (sharp pain, pop, swelling, can't bear weight), pregnancy, mental health (self-harm). Each category has a fixed safe reply (never improvised). Normal soreness must not trigger.
 
 ## 6. Coach tools (MCP server)
 
-Every tool scopes to `STEADY_ATHLETE_ID`. Every write tool: refuses while the coach is paused (except `flag_concern`), requires `why` (<= 160 chars) and `science` (plain language), runs guardrails server-side, and records a row in `coach_changes`.
+Every tool scopes to `STEADY_ATHLETE_ID`. Every write tool: refuses while the coach is paused (except `flag_concern`, `mark_workout_reviewed` and `send_message` kind `chat`), runs guardrails server-side, and records a row in `coach_changes`. Plan and nutrition writes require `why` (<= 160 chars) and `science` (plain language); messages, check-ins and reviews get an automatic why.
 
 | Tool | Type | Purpose |
 | --- | --- | --- |
@@ -125,7 +131,7 @@ Every tool scopes to `STEADY_ATHLETE_ID`. Every write tool: refuses while the co
 | `set_nutrition_targets` | write | Save daily targets (guardrails) |
 | `send_message` | write | Message the athlete (push via DB webhook) |
 | `mark_workout_reviewed` | write | Mark post-workout review done |
-| `flag_concern` | write | Red flag: record concern + health flag, pause coach, send fixed safety reply, set nutrition_at_risk for eating |
+| `flag_concern` | write | Red flag: record concern + health flag, pause coach, send fixed safety reply |
 | `request_checkin` | write | Open weekly check-in + nudge |
 
 Owner-only actions (console, not tools): resume coach, clear health flag, undo a change.
@@ -161,7 +167,7 @@ Service-role key server-only. Coach never sees Garmin password. Health data encr
 1. **Foundation**: monorepo, `packages/core` with all rules in section 5 and tests (worked example must pass), Supabase migration + RLS + seed. ✔ `pnpm test` green.
 2. **Coach tools**: MCP server with all tools in section 6. ✔ Tools list via MCP Inspector; draft → check → publish works against a dev database; a violating plan is refused; every write appears in `coach_changes`.
 3. **App shell**: auth, onboarding, Settings, Today, preview, logger (offline queue), summary. ✔ Installable on iPhone; a workout can be logged with airplane mode on and syncs later.
-4. **Nutrition**: targets display, per-meal split, meal logging (4 methods). ✔ Meal totals equal daily totals; at-risk hides numbers.
+4. **Nutrition**: targets display, per-meal split, meal logging (4 methods). ✔ Meal totals equal daily totals.
 5. **Garmin + push**: worker sync, activity matching, web push on new coach messages. ✔ A watch workout appears and matches its log.
 6. **Coach live**: connector added in Claude with the skill; scheduled daily and weekly tasks. ✔ Coach reviews a workout and publishes a week end-to-end.
 7. **Console**: change log, Undo, concerns, pause/resume. ✔ Undo restores the previous state.

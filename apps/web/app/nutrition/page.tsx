@@ -7,7 +7,6 @@ import { splitIntoMeals } from '@steady/core';
  *  - on training days, derive postWorkoutSlot from the planned or logged session time (postWorkoutSlotForTime)
  *  - meal cards: target vs logged (rings), neutral wording, no red "over" warnings
  *  - log methods, fastest first: repeat recent/favorite, quick macros, barcode (Open Food Facts), search (USDA FDC)
- *  - hide all numbers when profiles.nutrition_at_risk is true
  */
 export default function NutritionPage() {
   // Placeholder values until data is wired (matches the worked example in the brief).

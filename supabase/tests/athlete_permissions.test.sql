@@ -1,7 +1,7 @@
 -- What a signed-in athlete (the web app, anon key + RLS) may and may not change.
 -- Run with: pnpm exec supabase test db
 begin;
-select plan(14);
+select plan(15);
 
 -- Setup as the database owner: one athlete, one coach message, one planned session.
 insert into auth.users (id, email)
@@ -46,9 +46,12 @@ select throws_ok(
 select throws_ok(
   $$ update public.messages set sender = 'coach' $$,
   '42501', null, 'athlete cannot change who sent a message');
+select lives_ok(
+  $$ update public.settings set limits = '{"plan":{"maxWeeksWithoutDeload":8}}' $$,
+  'owner can edit guardrail limits in settings');
 select throws_ok(
-  $$ update public.profiles set nutrition_at_risk = false $$,
-  '42501', null, 'athlete cannot clear the nutrition_at_risk safety flag');
+  $$ update public.settings set limits = '[1,2]' $$,
+  '23514', null, 'limits must be a JSON object');
 select throws_ok(
   $$ insert into public.profiles (athlete_id) values ('11111111-1111-1111-1111-111111111111') $$,
   '42501', null, 'athlete cannot insert profiles (the signup trigger does)');

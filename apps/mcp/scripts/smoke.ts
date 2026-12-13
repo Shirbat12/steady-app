@@ -94,6 +94,7 @@ async function main() {
   console.log('3. Reads and calculations');
   const overview = await call('get_athlete_overview');
   check('get_athlete_overview works', !overview.isError, overview.text);
+  check('overview shows the guardrail limits in force', overview.data?.guardrail_limits?.in_force?.plan?.maxSetsPerSession === 30, overview.data?.guardrail_limits);
   const lib = await call('get_exercise_library');
   check('get_exercise_library returns exercises', !lib.isError && JSON.stringify(lib.data).includes('goblet_squat'), lib.text.slice(0, 200));
   const calc = await call('calculate_nutrition_targets');
@@ -143,6 +144,20 @@ async function main() {
   const badRow = await db.from('plans').select('status').eq('id', bad.data?.plan_id).single();
   check('refused plan stays a draft', badRow.data?.status === 'draft', badRow.data);
 
+  console.log('5b. Owner limits');
+  await db.from('settings').update({ limits: { plan: { maxSetsPerSession: 5, maxWeeksWithoutDeload: 999 } } }).eq('athlete_id', athleteId);
+  const strict = await call('draft_week', {
+    week_start: plus(week, 7), summary: 'Normal week under a strict owner limit.', why: 'Smoke test of owner limits.',
+    science: 'The owner lowered the max sets per session, so a normal 9-set session must now be refused.',
+    sessions: [{ date: plus(week, 7), title: 'Lower body A', purpose: 'Owner limit test', duration_min: 40, exercises: [ex('goblet_squat'), ex('rdl_db'), ex('dead_bug')] }],
+  });
+  const strictCodes: string[] = (strict.data?.guardrails?.violations ?? []).map((v: any) => v.code);
+  check('owner limit (max 5 sets per session) is applied by the guardrails', strictCodes.includes('SESSION_TOO_MANY_SETS'), strictCodes);
+  const ov2 = await call('get_athlete_overview');
+  const ignored: string[] = ov2.data?.guardrail_limits?.ignored_owner_values ?? [];
+  check('an out-of-range owner value is ignored and reported', ignored.some((p) => p.includes('maxWeeksWithoutDeload')), ignored);
+  await db.from('settings').update({ limits: {} }).eq('athlete_id', athleteId);
+
   console.log('6. update_session');
   const firstSession = await db.from('planned_sessions').select('id').eq('plan_id', goodId).eq('athlete_id', athleteId).order('date').limit(1).single();
   const sid = firstSession.data?.id;
@@ -162,6 +177,9 @@ async function main() {
   check('send_message sends', !msg.isError && msg.data?.sent === true, msg.text);
   const ci = await call('request_checkin', { week_start: week });
   check('request_checkin opens a check-in', !ci.isError && ci.data?.opened === true, ci.text);
+  const log = await db.from('workout_logs').insert({ athlete_id: athleteId, started_at: new Date().toISOString() }).select('id').single();
+  const rev = await call('mark_workout_reviewed', { workout_log_id: log.data?.id });
+  check('mark_workout_reviewed marks the workout', !rev.isError && rev.data?.reviewed === true, rev.text);
 
   console.log('9. Red flag pauses the coach');
   const flag = await call('flag_concern', { category: 'injury', description: 'Smoke test: sharp knee pain reported.' });
@@ -172,11 +190,15 @@ async function main() {
     sessions: [{ date: plus(week, 7), title: 'Paused test', purpose: 'Must be refused', duration_min: 30, exercises: [ex('goblet_squat')] }],
   });
   check('draft_week is refused while the coach is paused', whilePaused.isError && /COACH_PAUSED/.test(whilePaused.text), whilePaused.text.slice(0, 200));
+  const kind = await call('send_message', { kind: 'chat', body: 'I have paused your plan; the owner will review. Rest up.' });
+  check('a paused coach can still send a chat message', !kind.isError && kind.data?.sent === true, kind.text.slice(0, 200));
+  const recap = await call('send_message', { kind: 'weekly_recap', body: 'Smoke test recap while paused.' });
+  check('a paused coach cannot send other kinds of message', recap.isError && /COACH_PAUSED/.test(recap.text), recap.text.slice(0, 200));
 
   console.log('10. Audit trail (coach_changes)');
   const changes = await db.from('coach_changes').select('tool').eq('athlete_id', athleteId).gte('created_at', startedAt);
   const recorded = new Set((changes.data ?? []).map((r: any) => r.tool));
-  for (const tool of ['draft_week', 'publish_week', 'update_session', 'set_nutrition_targets', 'send_message', 'request_checkin', 'flag_concern']) {
+  for (const tool of ['draft_week', 'publish_week', 'update_session', 'set_nutrition_targets', 'send_message', 'request_checkin', 'mark_workout_reviewed', 'flag_concern']) {
     check(`${tool} is recorded in coach_changes`, recorded.has(tool), [...recorded]);
   }
   const refusedLogged = (changes.data ?? []).filter((r: any) => r.tool === 'update_session').length;

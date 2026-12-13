@@ -45,18 +45,28 @@ describe('plan guardrails', () => {
     expect(maxAllowedLoadIncrease(100)).toBe(5);
   });
 
-  it('blocks load jumps, excluded exercises, pauses and overdue deloads', () => {
+  it('blocks load jumps, excluded exercises and pauses', () => {
     const r = checkPlan(week, {
       ...ctx,
       lastLoads: { split_squat: 10 },
       excludedExerciseIds: ['db_bench'],
       coachPaused: true,
-      weeksSinceDeload: 6,
     });
     const codes = r.violations.map((v) => v.code);
-    expect(codes).toEqual(
-      expect.arrayContaining(['LOAD_JUMP_TOO_LARGE', 'EXCLUDED_EXERCISE', 'COACH_PAUSED', 'DELOAD_DUE']),
-    );
+    expect(codes).toEqual(expect.arrayContaining(['LOAD_JUMP_TOO_LARGE', 'EXCLUDED_EXERCISE', 'COACH_PAUSED']));
+  });
+
+  // Owner decision 2026-12-13: an overdue deload is a reminder for the coach, never a block.
+  it('treats an overdue deload as a warning, not a violation', () => {
+    const r = checkPlan(week, { ...ctx, weeksSinceDeload: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.violations.map((v) => v.code)).not.toContain('DELOAD_DUE');
+    expect(r.warnings.map((w) => w.code)).toContain('DELOAD_DUE');
+  });
+
+  it('uses owner limits when given', () => {
+    const r = checkPlan(week, { ...ctx, limits: { maxSetsPerSession: 5 } });
+    expect(r.violations.map((v) => v.code)).toContain('SESSION_TOO_MANY_SETS');
   });
 
   it('blocks too many sessions and missing rest days', () => {
@@ -104,5 +114,13 @@ describe('red flags', () => {
   });
   it('ignores normal soreness', () => {
     expect(detectRedFlags('Legs are a bit sore from Tuesday, nothing major')).toEqual([]);
+  });
+  // Owner decision 2026-12-13: no eating-related detection (single-user app).
+  it('does not flag eating-related phrases', () => {
+    expect(detectRedFlags('I binged last night and skipped all meals today')).toEqual([]);
+  });
+  it('still flags pregnancy and mental health', () => {
+    const cats = detectRedFlags("I'm pregnant and some days I want to die").map((m) => m.category);
+    expect(cats).toEqual(expect.arrayContaining(['pregnancy', 'mental_health']));
   });
 });

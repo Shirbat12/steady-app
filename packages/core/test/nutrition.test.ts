@@ -82,15 +82,21 @@ describe('per-meal split', () => {
 });
 
 describe('nutrition guardrails', () => {
-  const ctx = { sex: 'male' as const, weightKg: 82, bmr: 1775, previousKcal: 2340, atRisk: false };
+  const ctx = { sex: 'male' as const, weightKg: 82, bmr: 1775, previousKcal: 2340 };
 
   it('accepts sane targets', () => {
     expect(checkNutritionTargets({ kcal: 2340, proteinG: 148, carbsG: 280, fatG: 70 }, ctx).ok).toBe(true);
   });
 
-  it('rejects big jumps, low fat, below-floor and at-risk', () => {
-    const r = checkNutritionTargets({ kcal: 1600, proteinG: 148, carbsG: 200, fatG: 20 }, { ...ctx, atRisk: true });
+  it('rejects big jumps, low fat and below-floor', () => {
+    const r = checkNutritionTargets({ kcal: 1600, proteinG: 148, carbsG: 200, fatG: 20 }, ctx);
     const codes = r.violations.map((v) => v.code);
-    expect(codes).toEqual(expect.arrayContaining(['AT_RISK_NO_NUMBERS', 'BELOW_CALORIE_FLOOR', 'CHANGE_TOO_LARGE', 'FAT_TOO_LOW']));
+    expect(codes).toEqual(expect.arrayContaining(['BELOW_CALORIE_FLOOR', 'CHANGE_TOO_LARGE', 'FAT_TOO_LOW']));
+  });
+
+  it('uses owner limits when given (15% step allowed)', () => {
+    const cut = { kcal: 2000, proteinG: 148, carbsG: 216, fatG: 60 }; // -14.5%
+    expect(checkNutritionTargets(cut, ctx).ok).toBe(false);
+    expect(checkNutritionTargets(cut, { ...ctx, limits: { maxWeeklyChangePct: 0.15 } }).ok).toBe(true);
   });
 });

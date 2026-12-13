@@ -1,4 +1,4 @@
-import type { PlanContext, WeekPlan, PlannedSession } from '@steady/core';
+import { effectiveLimits, parseOwnerLimits, type PlanContext, type WeekPlan, type PlannedSession } from '@steady/core';
 import { addDays, athleteId, db, isoDate, must } from './db.js';
 
 /** Snapshot of everything guardrails need about the athlete. */
@@ -10,12 +10,17 @@ export async function loadAthlete() {
     db.from('health_flags').select('*').eq('athlete_id', athleteId).eq('status', 'open'),
     db.from('injuries').select('*').eq('athlete_id', athleteId).eq('active', true),
   ]);
+  const s = must(settings, 'settings') as any;
+  // Owner-editable guardrail limits; invalid values fall back to defaults and are reported.
+  const limits = parseOwnerLimits(s.limits);
   return {
     profile: must(profile, 'profile'),
-    settings: must(settings, 'settings'),
+    settings: s,
     state: must(state, 'coach_state'),
     openFlags: must(flags, 'health_flags') ?? [],
     injuries: must(injuries, 'injuries') ?? [],
+    limits,
+    effective: effectiveLimits(limits),
   };
 }
 
@@ -34,7 +39,7 @@ export async function assertCoachActive() {
   const { state } = await loadAthlete();
   if (state.paused) {
     throw new Error(
-      `COACH_PAUSED: ${state.paused_reason ?? 'a red flag was raised'}. Only send_message (kind "safety") and flag_concern are allowed until the owner resumes the coach.`,
+      `COACH_PAUSED: ${state.paused_reason ?? 'a red flag was raised'}. Only send_message (kind "chat"), mark_workout_reviewed and flag_concern are allowed until the owner resumes the coach.`,
     );
   }
 }
@@ -80,7 +85,7 @@ export async function loadWeekPlan(planId: string): Promise<{ plan: any; week: W
 
 /** Build the guardrail context for a given week. */
 export async function buildPlanContext(weekStart: string): Promise<PlanContext> {
-  const { settings, state, openFlags, injuries } = await loadAthlete();
+  const { settings, state, openFlags, injuries, limits, effective } = await loadAthlete();
 
   // Previous published week (for the volume-jump rule).
   const prev = await db
@@ -134,14 +139,15 @@ export async function buildPlanContext(weekStart: string): Promise<PlanContext> 
 
   return {
     maxSessionsPerWeek: settings.days_per_week,
-    // Allow a small buffer over the athlete's chosen session length.
-    maxSessionMinutes: settings.session_minutes + 5,
+    // Allow a small buffer (owner limit, default 5 min) over the athlete's chosen session length.
+    maxSessionMinutes: settings.session_minutes + effective.plan.sessionMinutesBuffer,
     previousWeek,
     lastLoads,
     excludedExerciseIds: [...excluded],
     weeksSinceDeload,
     coachPaused: state.paused,
     openHealthFlag: openFlags.length > 0,
+    limits: limits.plan,
   };
 }
 

@@ -327,7 +327,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Set nutrition targets',
       description:
-        'Save daily calorie and macro targets (the app splits them per meal automatically). Start from calculate_nutrition_targets. Guardrails refuse: below the calorie floor, more than 10% change per step, fat under 20%, protein outside 1.2-2.5 g/kg, or an at-risk athlete.',
+        'Save daily calorie and macro targets (the app splits them per meal automatically). Start from calculate_nutrition_targets. Guardrails refuse: below the calorie floor, fat under 20%, and anything outside the owner limits (change per step, protein g/kg; see get_athlete_overview.guardrail_limits).',
       inputSchema: {
         kcal: z.number().int().min(800).max(6000),
         protein_g: z.number().int().min(30).max(400),
@@ -340,7 +340,7 @@ export function registerWriteTools(server: McpServer) {
     },
     safe(async (args) => {
       await assertCoachActive();
-      const { profile } = await loadAthlete();
+      const { profile, limits } = await loadAthlete();
       const age = ageFrom(profile.birth_date);
       if (!profile.sex || !age || !profile.height_cm || !profile.weight_kg) return fail('Profile incomplete.');
       const calc = calculateDailyTargets({
@@ -355,7 +355,7 @@ export function registerWriteTools(server: McpServer) {
         weightKg: Number(profile.weight_kg),
         bmr: calc.bmr,
         previousKcal: previous?.kcal ?? null,
-        atRisk: profile.nutrition_at_risk,
+        limits: limits.nutrition,
       });
       if (!check.ok) return fail('Targets refused by guardrails.', check);
 
@@ -401,7 +401,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Message the athlete',
       description:
-        'Send a message to the athlete\'s Coach chat (also triggers a push notification). Keep it short: lead with the point, then the science if relevant. Kinds: post_workout, weekly_recap, monthly_report, nudge, explanation, checkin_reply, chat.',
+        'Send a message to the athlete\'s Coach chat (also triggers a push notification). Keep it short: lead with the point, then the science if relevant. Kinds: post_workout, weekly_recap, monthly_report, nudge, explanation, checkin_reply, chat. While the coach is paused only kind "chat" is allowed (reply kindly; the owner will review).',
       inputSchema: {
         kind: z.enum(['chat', 'post_workout', 'weekly_recap', 'monthly_report', 'nudge', 'explanation', 'checkin_reply']),
         body: z.string().min(2).max(2000),
@@ -410,7 +410,8 @@ export function registerWriteTools(server: McpServer) {
       annotations: { destructiveHint: false, openWorldHint: false },
     },
     safe(async (args) => {
-      await assertCoachActive();
+      // A paused coach may still chat (kindly, no plan or target talk); everything else waits.
+      if (args.kind !== 'chat') await assertCoachActive();
       const row = must(
         await db
           .from('messages')
@@ -419,7 +420,15 @@ export function registerWriteTools(server: McpServer) {
           .single(),
         'messages',
       ) as any;
-      // Push delivery is handled by a database webhook on messages (see docs/roadmap.md, phase 5).
+      await recordChange({
+        tool: 'send_message',
+        entity: 'messages',
+        entityId: row.id,
+        action: 'create',
+        after: args,
+        why: `Message sent (${args.kind})`,
+      });
+      // Push delivery is handled by a database webhook on messages (phase 5).
       return ok({ message_id: row.id, sent: true });
     }),
   );
@@ -433,10 +442,24 @@ export function registerWriteTools(server: McpServer) {
       annotations: { idempotentHint: true, openWorldHint: false },
     },
     safe(async ({ workout_log_id }) => {
+      const before = must(
+        await db.from('workout_logs').select('coach_reviewed_at').eq('id', workout_log_id).eq('athlete_id', athleteId).single(),
+        'workout_logs',
+      ) as any;
+      const reviewedAt = new Date().toISOString();
       must(
-        await db.from('workout_logs').update({ coach_reviewed_at: new Date().toISOString() }).eq('id', workout_log_id).eq('athlete_id', athleteId),
+        await db.from('workout_logs').update({ coach_reviewed_at: reviewedAt }).eq('id', workout_log_id).eq('athlete_id', athleteId),
         'workout_logs',
       );
+      await recordChange({
+        tool: 'mark_workout_reviewed',
+        entity: 'workout_logs',
+        entityId: workout_log_id,
+        action: 'update',
+        before,
+        after: { coach_reviewed_at: reviewedAt },
+        why: 'Post-workout review done',
+      });
       return ok({ workout_log_id, reviewed: true });
     }),
   );
@@ -446,9 +469,9 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Flag a concern (red flag)',
       description:
-        'Use immediately for chest pain, fainting or dizziness, sharp or acute joint pain, swelling, signs of disordered eating, pregnancy, or self-harm. Records the concern, opens a health flag, pauses the coach (blocking all plan and nutrition changes) and sends a fixed safety reply. Only the owner can resume the coach.',
+        'Use immediately for chest pain, fainting or dizziness, sharp or acute joint pain, swelling, pregnancy, or self-harm. Records the concern, opens a health flag, pauses the coach (blocking all plan and nutrition changes) and sends a fixed safety reply. Only the owner can resume the coach.',
       inputSchema: {
-        category: z.enum(['cardiac', 'neuro', 'injury', 'eating', 'pregnancy', 'mental_health', 'other']),
+        category: z.enum(['cardiac', 'neuro', 'injury', 'pregnancy', 'mental_health', 'other']),
         description: z.string().min(5).max(500),
         source_text: z.string().max(2000).optional(),
         pause_coach: z.boolean().default(true),
@@ -471,9 +494,6 @@ export function registerWriteTools(server: McpServer) {
           await db.from('coach_state').update({ paused: true, paused_reason: `${args.category}: ${args.description}` }).eq('athlete_id', athleteId),
           'coach_state',
         );
-      }
-      if (args.category === 'eating') {
-        await db.from('profiles').update({ nutrition_at_risk: true }).eq('athlete_id', athleteId);
       }
       if (args.send_safety_reply && args.category !== 'other') {
         await db.from('messages').insert({
@@ -509,11 +529,15 @@ export function registerWriteTools(server: McpServer) {
         await db.from('checkins').upsert({ athlete_id: athleteId, week_start }, { onConflict: 'athlete_id,week_start', ignoreDuplicates: true }),
         'checkins',
       );
-      await db.from('messages').insert({
-        athlete_id: athleteId,
-        sender: 'coach',
-        kind: 'nudge',
-        body: note ?? 'Your weekly check-in is ready. Two minutes: sleep, energy, soreness, stress and one win.',
+      const body = note ?? 'Your weekly check-in is ready. Two minutes: sleep, energy, soreness, stress and one win.';
+      must(await db.from('messages').insert({ athlete_id: athleteId, sender: 'coach', kind: 'nudge', body }), 'messages');
+      await recordChange({
+        tool: 'request_checkin',
+        entity: 'checkins',
+        entityId: week_start,
+        action: 'create',
+        after: { week_start, note: body },
+        why: `Weekly check-in opened for ${week_start}`,
       });
       return ok({ week_start, opened: true });
     }),

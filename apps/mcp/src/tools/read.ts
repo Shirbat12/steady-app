@@ -27,7 +27,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Athlete overview',
       description:
-        'Start every session with this. Returns profile, settings (meals per day, training time, days per week, session length, coach persona), coach state (paused?), open health flags, active injuries, active nutrition targets and the current published week summary.',
+        'Start every session with this. Returns profile, settings (meals per day, training time, days per week, session length, coach persona), coach state (paused?), open health flags, active injuries, active nutrition targets, the current published week summary, and the guardrail limits in force (set by the owner; you cannot change them).',
       inputSchema: {},
       annotations: readOnly,
     },
@@ -62,6 +62,10 @@ export function registerReadTools(server: McpServer) {
         active_injuries: a.injuries,
         nutrition_targets: targets.data,
         current_plan: plan.data,
+        guardrail_limits: {
+          in_force: a.effective,
+          ignored_owner_values: a.limits.problems,
+        },
       });
     }),
   );
@@ -334,14 +338,15 @@ export function registerReadTools(server: McpServer) {
         'Runs the fixed nutrition calculator (Mifflin-St Jeor, Garmin 14-day burn when available, goal adjustment, protein-first macros) and returns daily targets plus per-meal splits for a training day and a rest day. Never compute macros yourself. Saving requires set_nutrition_targets.',
       inputSchema: {
         goal_override: z.enum(['strength', 'fat_loss', 'muscle_gain', 'pain_free', 'habit', 'performance']).optional(),
-        protein_g_per_kg: z.number().min(1.2).max(2.5).optional(),
+        protein_g_per_kg: z.number().min(0.5).max(4).optional().describe('Must sit inside the owner protein limits (get_athlete_overview.guardrail_limits).'),
       },
       annotations: readOnly,
     },
     safe(async ({ goal_override, protein_g_per_kg }) => {
-      const { profile, settings } = await loadAthlete();
-      if (profile.nutrition_at_risk) {
-        return ok({ hide_numbers: true, message: 'Athlete is flagged at-risk. Do not set numbers; use habit-based guidance.' });
+      const { profile, settings, effective } = await loadAthlete();
+      const { minProteinGPerKg, maxProteinGPerKg } = effective.nutrition;
+      if (protein_g_per_kg != null && (protein_g_per_kg < minProteinGPerKg || protein_g_per_kg > maxProteinGPerKg)) {
+        return fail(`protein_g_per_kg must be between ${minProteinGPerKg} and ${maxProteinGPerKg} (owner limits).`);
       }
       const age = ageFrom(profile.birth_date);
       if (!profile.sex || !age || !profile.height_cm || !profile.weight_kg) {

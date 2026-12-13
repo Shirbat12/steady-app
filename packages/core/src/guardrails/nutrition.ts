@@ -7,11 +7,6 @@ export interface NutritionGuardContext {
   bmr: number;
   /** Currently active daily kcal target, if any. */
   previousKcal?: number | null;
-  /**
-   * True when the athlete reported a history of disordered eating, is pregnant,
-   * or is under 18. Numbers must then be hidden and a habits-based approach used.
-   */
-  atRisk: boolean;
   limits?: Partial<NutritionLimits>;
 }
 
@@ -32,13 +27,6 @@ export function checkNutritionTargets(t: MacroTargets, ctx: NutritionGuardContex
   const limits = { ...DEFAULT_NUTRITION_LIMITS, ...ctx.limits };
   const violations: Violation[] = [];
   const warnings: Violation[] = [];
-
-  if (ctx.atRisk) {
-    violations.push({
-      code: 'AT_RISK_NO_NUMBERS',
-      message: 'This athlete is flagged at-risk: do not set calorie or macro numbers. Use habit-based guidance.',
-    });
-  }
 
   const floor = Math.max(ctx.bmr, CALORIE_FLOOR[ctx.sex]);
   if (t.kcal < floor) {
