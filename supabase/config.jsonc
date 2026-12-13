@@ -450,7 +450,8 @@
   },
 
   "edge_runtime": {
-    "enabled": true,
+    // Off: the project has no edge functions; saves memory on the owner's laptop.
+    "enabled": false,
     // Supported request policies: `oneshot`, `per_worker`.
     // `per_worker` (default) — enables hot reload during local development.
     // `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
@@ -466,7 +467,8 @@
   },
 
   "analytics": {
-    "enabled": true,
+    // Off: local log analytics (logflare + vector containers) are not needed; saves memory.
+    "enabled": false,
     "port": 54327,
     // Configure one of the supported backends: `postgres`, `bigquery`.
     "backend": "postgres"

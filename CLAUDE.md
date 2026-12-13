@@ -24,4 +24,5 @@ Read `docs/BRIEF.md` first (product, decisions, data model, rules, coach tools, 
 - `pnpm --filter @steady/web dev` (app)
 - `pnpm --filter @steady/worker sync:once` (Garmin sync once, after the client is implemented)
 - Database (needs Docker Desktop running; the Supabase CLI is a dev dependency): `pnpm exec supabase start`, then `pnpm exec supabase db reset` applies `supabase/migrations` and `supabase/seed.sql`.
+- Keep it light (personal, single-user project on a 16 GB laptop): start Docker Desktop and `pnpm exec supabase start` only when working on the app; afterwards `pnpm exec supabase stop` and quit Docker Desktop. Don't leave dev servers running. WSL is capped at 4 GB in `%USERPROFILE%\.wslconfig`; analytics and edge runtime are off in `supabase/config.jsonc`.
 - `pnpm exec supabase test db` (pgTAP tests in `supabase/tests`: what the athlete may and may not change). Run after any migration or RLS change. Never edit an applied migration; add a new numbered one.
