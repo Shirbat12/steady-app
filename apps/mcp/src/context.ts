@@ -1,4 +1,14 @@
-import { effectiveLimits, parseOwnerLimits, type PlanContext, type WeekPlan, type PlannedSession } from '@steady/core';
+import {
+  effectiveLimits,
+  parseOwnerLimits,
+  weeklyRunKm,
+  SESSION_TYPES,
+  type PlanContext,
+  type PlannedSession,
+  type RunningContext,
+  type SessionType,
+  type WeekPlan,
+} from '@steady/core';
 import { addDays, athleteId, db, isoDate, must } from './db.js';
 
 /** Snapshot of everything guardrails need about the athlete. */
@@ -64,9 +74,13 @@ export async function loadWeekPlan(planId: string): Promise<{ plan: any; week: W
     isDeload: plan.is_deload,
     sessions: sessions.map(
       (s): PlannedSession => ({
+        id: s.id,
         date: s.date,
+        type: s.type,
         title: s.title,
         durationMin: s.duration_min,
+        run: s.type === 'run' ? { runType: s.run_type, distanceKm: Number(s.distance_km) } : null,
+        intensity: s.intensity,
         exercises: (s.planned_exercises ?? [])
           .sort((a: any, b: any) => a.position - b.position)
           .map((e: any) => ({
@@ -137,10 +151,21 @@ export async function buildPlanContext(weekStart: string): Promise<PlanContext> 
     weeksSinceDeload++;
   }
 
+  const buffer = effective.plan.sessionMinutesBuffer;
+  const sessionMinutesByType: Partial<Record<SessionType, number>> = {};
+  for (const [t, min] of Object.entries(settings.session_minutes_by_type ?? {})) {
+    if (SESSION_TYPES.includes(t as SessionType) && typeof min === 'number' && min > 0) {
+      sessionMinutesByType[t as SessionType] = min + buffer;
+    }
+  }
+
   return {
     maxSessionsPerWeek: settings.days_per_week,
     // Allow a small buffer (owner limit, default 5 min) over the athlete's chosen session length.
-    maxSessionMinutes: settings.session_minutes + effective.plan.sessionMinutesBuffer,
+    maxSessionMinutes: settings.session_minutes + buffer,
+    sessionMinutesByType,
+    typeRanges: parseTypeRanges(settings.weekly_targets),
+    running: await buildRunningContext(weekStart, previousWeek, settings),
     previousWeek,
     lastLoads,
     excludedExerciseIds: [...excluded],
@@ -149,6 +174,70 @@ export async function buildPlanContext(weekStart: string): Promise<PlanContext> 
     openHealthFlag: openFlags.length > 0,
     limits: limits.plan,
   };
+}
+
+/** settings.weekly_targets -> { type: { min, max } }; ignores anything malformed. */
+export function parseTypeRanges(raw: unknown): PlanContext['typeRanges'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: NonNullable<PlanContext['typeRanges']> = {};
+  for (const [t, r] of Object.entries(raw as Record<string, any>)) {
+    if (!SESSION_TYPES.includes(t as SessionType) || !r || typeof r !== 'object') continue;
+    const min = Number(r.min ?? 0);
+    const max = Number(r.max ?? 14);
+    if (Number.isFinite(min) && Number.isFinite(max) && min >= 0 && max >= min) out[t as SessionType] = { min, max };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Running history for the running rules. Each value uses the first source that has data:
+ * last week's published plan, then runs synced from Garmin, then the athlete's own estimate
+ * from Settings (onboarding).
+ */
+async function buildRunningContext(weekStart: string, previousWeek: WeekPlan | null, settings: any): Promise<RunningContext> {
+  const from21 = addDays(weekStart, -21);
+  const from7 = addDays(weekStart, -7);
+
+  const garmin = (must(
+    await db
+      .from('garmin_activities')
+      .select('start_time, distance_m')
+      .eq('athlete_id', athleteId)
+      .ilike('activity_type', '%run%')
+      .gte('start_time', from21)
+      .lt('start_time', weekStart)
+      .not('distance_m', 'is', null),
+    'garmin runs',
+  ) ?? []) as any[];
+  const km = (r: any) => Number(r.distance_m) / 1000;
+
+  const plannedPrev = previousWeek ? weeklyRunKm(previousWeek) : 0;
+  const garminPrev = garmin.filter((r) => r.start_time >= from7).reduce((a, r) => a + km(r), 0);
+  const previousWeekKm =
+    plannedPrev > 0 ? plannedPrev
+    : garminPrev > 0 ? Math.round(garminPrev * 10) / 10
+    : settings.running_weekly_km != null ? Number(settings.running_weekly_km)
+    : null;
+
+  // Longest run in the last 3 weeks: synced runs and published planned runs.
+  const planned = (must(
+    await db
+      .from('planned_sessions')
+      .select('distance_km, plans!inner(status, week_start)')
+      .eq('athlete_id', athleteId)
+      .eq('type', 'run')
+      .eq('plans.status', 'published')
+      .gte('plans.week_start', from21)
+      .lt('plans.week_start', weekStart),
+    'planned runs',
+  ) ?? []) as any[];
+  const longest = Math.max(0, ...garmin.map(km), ...planned.map((p) => Number(p.distance_km)));
+  const longestRecentRunKm =
+    longest > 0 ? Math.round(longest * 10) / 10
+    : settings.running_longest_km != null ? Number(settings.running_longest_km)
+    : null;
+
+  return { previousWeekKm, longestRecentRunKm, raceDate: settings.race_date ?? null };
 }
 
 /** Every coach write goes through here so the console can show it and offer Undo. */

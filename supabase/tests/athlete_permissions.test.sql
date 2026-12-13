@@ -1,7 +1,7 @@
 -- What a signed-in athlete (the web app, anon key + RLS) may and may not change.
 -- Run with: pnpm exec supabase test db
 begin;
-select plan(15);
+select plan(19);
 
 -- Setup as the database owner: one athlete, one coach message, one planned session.
 insert into auth.users (id, email)
@@ -64,6 +64,26 @@ select throws_ok(
 select throws_ok(
   $$ update public.settings set athlete_id = gen_random_uuid() $$,
   '42501', null, 'athlete cannot move settings to another athlete');
+
+-- Multi-sport (0004): the athlete owns targets, race and running level; the coach owns the plan.
+select lives_ok(
+  $$ update public.settings set
+       weekly_targets = '{"run":{"min":3,"max":4},"pilates":{"min":2,"max":4},"yoga":{"min":1,"max":2},"strength":{"min":0,"max":2}}',
+       session_minutes_by_type = '{"run":120,"pilates":60,"yoga":75,"strength":60}',
+       race_name = 'Spring half', race_date = '2027-03-20', race_distance_km = 21.1, race_goal_time = '1:59:00',
+       running_weekly_km = 25, running_longest_km = 12, running_recent_race = '10k in 55:00' $$,
+  'athlete can edit weekly targets, race and running level');
+select throws_ok(
+  $$ update public.planned_sessions set distance_km = 30 $$,
+  '42501', null, 'athlete cannot change the distance of a planned run');
+select throws_ok(
+  $$ update public.settings set weekly_targets = '[]' $$,
+  '23514', null, 'weekly_targets must be a JSON object');
+reset role;
+select throws_ok(
+  $$ update public.planned_sessions set type = 'swimming' $$,
+  '23514', null, 'session type must be strength, run, pilates or yoga');
+set local role authenticated;
 
 -- The allowed changes really landed (checked as the athlete, through RLS).
 select is(

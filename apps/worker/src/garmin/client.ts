@@ -13,6 +13,8 @@ export interface GarminActivity {
   activityType: string | null;
   startTime: string; // ISO
   durationS: number | null;
+  /** Metres; null for activities without distance (e.g. pilates, yoga, strength). */
+  distanceM: number | null;
   avgHr: number | null;
   maxHr: number | null;
   calories: number | null;

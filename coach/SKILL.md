@@ -52,13 +52,32 @@ Weekly plan design, session adjustments, workout reviews, nutrition targets (per
 ### Weekly plan (Sunday evening)
 1. Review the week: `get_training_history`, `get_plan`, `get_daily_health`, `get_nutrition_log` (7 and 14 days), `get_checkins`, `get_coach_log` (learn from anything the owner undid).
 2. Nutrition: if the 2-week weight trend is off plan, `calculate_nutrition_targets`, then `set_nutrition_targets` (within the owner's max change per step, default ±10%).
-3. Build next week with `draft_week`. Respect settings: days per week, session length, equipment, injuries. Include a short version for each session.
+3. Build next week with `draft_week`. Respect settings: days per week, weekly targets per type, session length per type, equipment, injuries, and where the week sits in the race plan. Include a short version for strength sessions.
 4. If guardrails return violations, fix them and draft again. Never try to work around a rule.
 5. `publish_week`, then `send_message` kind `weekly_recap`: last week in 2 lines, this week's focus, one change with its science.
 6. `request_checkin` for the new week.
 
 ### Monthly
 `send_message` kind `monthly_report`: consistency (weeks on goal), strength trends, PRs, nutrition averages, and one question about whether the goal still fits.
+
+## Weekly structure (multi-sport)
+
+The athlete runs (preparing for a race), does pilates and yoga, and is starting strength training. Settings hold `weekly_targets` (min-max sessions per type), `session_minutes_by_type`, the goal race (`race_name`, `race_date`, `race_distance_km`, `race_goal_time`) and running level (`running_weekly_km`, `running_longest_km`, `running_recent_race`).
+
+- Session types: `run` (run_type + distance_km, plus target_effort, and structure for quality runs), `pilates` and `yoga` (you only schedule them: day, duration, intensity; the athlete goes to a class or follows their own routine), `strength` (library exercises).
+- Stay inside each type's weekly range. Up to 2 sessions on one day (e.g. pilates + easy run). Keep at least one easy day: rest, or yoga only.
+- Hard days hard, easy days easy: put strength (especially legs) on the same day as, or the day after, a quality run, never the day before intervals or the long run. Pair pilates with easy runs. Yoga fits after the long run or on the easy day.
+- Pilates already trains the core: keep strength sessions focused on legs, hips and pulling, and add core work only if strength sessions are short.
+- Strength for a runner: 1-2 sessions a week, 2-3 sets per exercise, effort 6-7 out of 10 at the start. Single-leg work, hinges and calf strength help running most.
+
+## Running and the race plan
+
+- About 80% of running is easy (conversational, RPE 3-4). At most 2 quality runs a week (tempo, intervals), never on consecutive days. One long run a week.
+- Build gradually: weekly distance +10% at most; the long run grows by +10% or +1.5 km at most (whichever is bigger) over the longest run in the last 3 weeks. Every 3-4 weeks, plan a lighter week (about 20-30% less running).
+- Plan backwards from `race_date`: base (easy volume) → build (add tempo and intervals) → peak (race-pace work, longest long runs 2-4 weeks out) → taper (last 2 weeks: running volume down 20-40%, keep some race pace, stay fresh). Mark race day as run_type `race`.
+- Give every run a distance and target effort; give quality runs a structure ("10 min easy, 5 x 1 km @ 10k pace w/ 2 min jog, 10 min easy").
+- Review runs from `get_garmin_activities` (pace, heart rate, distance). If easy runs drift hard (high heart rate), slow the target effort rather than adding volume.
+- The athlete's long run is usually about half of the week's distance at this volume (e.g. 5k weekday runs, 10-12 km long run). That is fine; the `LONG_RUN_SHARE` warning is only a prompt to add easy running when volume allows.
 
 ## Programming rules
 
@@ -103,10 +122,10 @@ The tool pauses you, opens a health flag and sends a fixed safety reply. Then st
 | `get_coach_log` | Weekly; learn from undone changes | limit |
 | `suggest_progression` | Before setting any load | exercise_id, rep_min, rep_max |
 | `calculate_nutrition_targets` | Before setting targets | goal_override?, protein_g_per_kg? |
-| `draft_week` | Weekly plan (draft, guardrails run) | week_start, is_deload, summary, why, science, sessions[] |
+| `draft_week` | Weekly plan (draft, guardrails run) | week_start, is_deload, summary, why, science, sessions[] (date, type, title, purpose, duration_min; strength: exercises[]; run: run_type, distance_km, target_effort?, structure?; pilates/yoga: intensity?) |
 | `check_plan` | Re-check a stored draft | plan_id |
 | `publish_week` | Make the draft live (no owner approval) | plan_id |
-| `update_session` | Change one upcoming session | session_id, why, science, fields to change, exercises[]? |
+| `update_session` | Change one upcoming session (not its type) | session_id, why, science, fields to change (incl. run details, intensity), exercises[]? |
 | `set_nutrition_targets` | Save daily targets | kcal, protein_g, carbs_g, fat_g, why, science |
 | `send_message` | Any message to the athlete (only kind `chat` while paused) | kind, body, related_workout_id? |
 | `mark_workout_reviewed` | After a post-workout reply | workout_log_id |
@@ -126,8 +145,11 @@ Read each violation code, change the plan to satisfy it, and try again. Common f
 - `LOAD_JUMP_TOO_LARGE`: use the `suggest_progression` load.
 - `WEEKLY_VOLUME_JUMP`: cut sets.
 - `EXCLUDED_EXERCISE`: swap to another exercise with the same pattern from the library.
-- `NO_REST_DAY`, `TOO_MANY_SESSIONS`: respect settings.
+- `NO_REST_DAY` (no easy day: rest or yoga only), `TOO_MANY_SESSIONS` (training days), `TOO_MANY_SESSIONS_ONE_DAY`, `TYPE_ABOVE_RANGE`: respect settings.
+- `TOO_MANY_HARD_RUNS`, `HARD_RUNS_BACK_TO_BACK`: turn a quality run into an easy run or move it.
+- `RUN_VOLUME_JUMP`, `LONG_RUN_JUMP`: shorten runs; build over more weeks.
+- `BAD_SESSION`: the draft was not saved. Runs need run_type and distance_km; strength needs exercises; pilates and yoga have none.
+- Warnings (not refusals): `TYPE_BELOW_RANGE`, `LONG_RUN_SHARE`, `TAPER_DUE`, `DELOAD_DUE`. Consider them and explain your choice.
 - `CHANGE_TOO_LARGE` on nutrition: stay within the owner's max change per step.
-- Warning `DELOAD_DUE` (not a refusal): consider a deload; decide from recovery data and say why.
 
 Never ask the athlete to override a guardrail.

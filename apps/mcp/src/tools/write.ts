@@ -32,16 +32,26 @@ const exerciseInput = z.object({
   notes: z.string().max(200).optional(),
 });
 
+const runFields = {
+  run_type: z.enum(['easy', 'recovery', 'long', 'tempo', 'intervals', 'race']).optional().describe('Runs only. tempo, intervals and race count as hard runs.'),
+  distance_km: z.number().positive().max(100).optional().describe('Runs only, required: total distance incl. warm-up and cool-down.'),
+  target_effort: z.string().max(120).optional().describe('Runs: effort or pace, e.g. "RPE 3-4, conversational" or "5:40-6:00 /km".'),
+  structure: z.string().max(300).optional().describe('Runs: workout structure, e.g. "10 min easy, 6 x 800 m @ 5k pace w/ 2 min jog, 10 min easy".'),
+  intensity: z.enum(['easy', 'moderate', 'hard']).optional().describe('Pilates and yoga (optional for others).'),
+};
+
 const sessionInput = z.object({
   date: z.string().describe('YYYY-MM-DD, inside the week.'),
+  type: z.enum(['strength', 'run', 'pilates', 'yoga']).default('strength').describe('strength = exercises; run = run_type + distance_km; pilates/yoga = scheduled class or own routine (no exercises).'),
   planned_start: z.string().regex(/^\d{2}:\d{2}$/).optional().describe('HH:MM, only if the athlete gave a time. Training time usually varies.'),
   title: z.string().min(3).max(60),
   purpose: z.string().min(5).max(140).describe('One line: what this session is for.'),
-  duration_min: z.number().int().min(10).max(120),
-  short_version_min: z.number().int().min(10).max(60).optional(),
+  duration_min: z.number().int().min(10).max(240),
+  short_version_min: z.number().int().min(10).max(90).optional(),
   why: z.string().max(160).optional(),
   science: z.string().max(1200).optional(),
-  exercises: z.array(exerciseInput).min(1).max(12),
+  exercises: z.array(exerciseInput).max(12).default([]).describe('Strength sessions only (at least one). Leave empty for run, pilates and yoga.'),
+  ...runFields,
 });
 
 type SessionInput = z.infer<typeof sessionInput>;
@@ -57,8 +67,19 @@ function toWeekPlan(weekStart: string, isDeload: boolean, sessions: SessionInput
     isDeload,
     sessions: sessions.map((s) => ({
       date: s.date,
+      type: s.type,
       title: s.title,
       durationMin: s.duration_min,
+      // A run without type or distance becomes run: null so the core reports BAD_SESSION.
+      run:
+        s.type === 'run'
+          ? s.run_type && s.distance_km
+            ? { runType: s.run_type, distanceKm: s.distance_km }
+            : null
+          : s.run_type || s.distance_km
+            ? { runType: s.run_type ?? 'easy', distanceKm: s.distance_km ?? 0 }
+            : null,
+      intensity: s.intensity ?? null,
       exercises: s.exercises.map((e) => ({
         exerciseId: e.exercise_id,
         muscleGroups: muscles[e.exercise_id] ?? [],
@@ -80,11 +101,17 @@ async function insertSessions(planId: string, sessions: SessionInput[]) {
           plan_id: planId,
           athlete_id: athleteId,
           date: s.date,
+          type: s.type,
           planned_start: s.planned_start ?? null,
           title: s.title,
           purpose: s.purpose,
           duration_min: s.duration_min,
           short_version_min: s.short_version_min ?? null,
+          run_type: s.type === 'run' ? s.run_type ?? null : null,
+          distance_km: s.type === 'run' ? s.distance_km ?? null : null,
+          target_effort: s.target_effort ?? null,
+          structure: s.structure ?? null,
+          intensity: s.intensity ?? null,
           why: s.why ?? null,
           science: s.science ?? null,
           position: i,
@@ -98,6 +125,7 @@ async function insertSessions(planId: string, sessions: SessionInput[]) {
 }
 
 async function insertExercises(sessionId: string, exercises: SessionInput['exercises']) {
+  if (exercises.length === 0) return;
   must(
     await db.from('planned_exercises').insert(
       exercises.map((e, j) => ({
@@ -123,26 +151,29 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Draft a week plan',
       description:
-        'Create a DRAFT plan for one week from library exercises only. The guardrails run immediately and the result is returned. Fix every violation (re-draft) before calling publish_week. Drafts are invisible to the athlete.',
+        'Create a DRAFT plan for one week: strength sessions (library exercises only), runs (run_type + distance_km, plus target_effort and structure), pilates and yoga (scheduled only, no exercises). Up to 2 sessions a day. The guardrails run immediately and the result is returned. Fix every violation (re-draft) before calling publish_week. Malformed sessions (BAD_SESSION) are refused without saving. Drafts are invisible to the athlete.',
       inputSchema: {
         week_start: z.string().describe('YYYY-MM-DD (Monday).'),
         is_deload: z.boolean().default(false),
         summary: z.string().min(10).max(300).describe('Shown at the top of the week in the app.'),
         why,
         science,
-        sessions: z.array(sessionInput).min(1).max(7),
+        sessions: z.array(sessionInput).min(1).max(14),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     safe(async (args) => {
       await assertCoachActive();
       const ids = [...new Set(args.sessions.flatMap((s) => s.exercises.map((e) => e.exercise_id)))];
-      const muscles = await muscleMap(ids);
+      const muscles = ids.length ? await muscleMap(ids) : {};
       const unknown = ids.filter((id) => !muscles[id]);
       if (unknown.length) return fail(`Unknown exercise ids: ${unknown.join(', ')}. Use get_exercise_library.`);
 
       const week = toWeekPlan(args.week_start, args.is_deload, args.sessions, muscles);
       const check = checkPlan(week, await buildPlanContext(args.week_start));
+      if (check.violations.some((v) => v.code === 'BAD_SESSION')) {
+        return fail('Draft not saved: some sessions are malformed. Fix them and draft again.', check);
+      }
 
       const plan = must(
         await db
@@ -244,7 +275,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update a planned session',
       description:
-        'Change one upcoming session (date, title, purpose, duration, start time, or replace its exercises). Applies live to the app. The whole week is re-checked against guardrails first; past or completed sessions cannot be changed.',
+        'Change one upcoming session (date, title, purpose, duration, start time, run details, intensity, or replace a strength session\'s exercises). The session type cannot change: draft a new week for that. Applies live to the app. The whole week is re-checked against guardrails first; past or completed sessions cannot be changed.',
       inputSchema: {
         session_id: z.string().uuid(),
         why,
@@ -253,8 +284,9 @@ export function registerWriteTools(server: McpServer) {
         planned_start: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
         title: z.string().min(3).max(60).optional(),
         purpose: z.string().min(5).max(140).optional(),
-        duration_min: z.number().int().min(10).max(120).optional(),
-        exercises: z.array(exerciseInput).min(1).max(12).optional().describe('Full replacement list, in order.'),
+        duration_min: z.number().int().min(10).max(240).optional(),
+        exercises: z.array(exerciseInput).min(1).max(12).optional().describe('Strength only. Full replacement list, in order.'),
+        ...runFields,
       },
       annotations: { destructiveHint: false, openWorldHint: false },
     },
@@ -278,12 +310,17 @@ export function registerWriteTools(server: McpServer) {
       }
 
       // Apply the change in memory and re-check the whole week.
-      const idx = week.sessions.findIndex((s) => s.date === session.date && s.title === session.title);
-      const target = week.sessions[idx];
+      const target = week.sessions.find((s) => s.id === args.session_id);
       if (!target) return fail('Session not found in its plan.');
       target.date = args.date ?? target.date;
       target.title = args.title ?? target.title;
       target.durationMin = args.duration_min ?? target.durationMin;
+      target.intensity = args.intensity ?? target.intensity;
+      if (session.type === 'run' && (args.run_type || args.distance_km)) {
+        target.run = { runType: args.run_type ?? target.run!.runType, distanceKm: args.distance_km ?? target.run!.distanceKm };
+      } else if (session.type !== 'run' && (args.run_type || args.distance_km)) {
+        return fail(`Only runs have run details; this is a ${session.type} session.`);
+      }
       if (args.exercises) {
         target.exercises = args.exercises.map((e) => ({
           exerciseId: e.exercise_id,
@@ -303,6 +340,11 @@ export function registerWriteTools(server: McpServer) {
       if (args.title) patch.title = args.title;
       if (args.purpose) patch.purpose = args.purpose;
       if (args.duration_min) patch.duration_min = args.duration_min;
+      if (args.run_type) patch.run_type = args.run_type;
+      if (args.distance_km) patch.distance_km = args.distance_km;
+      if (args.target_effort !== undefined) patch.target_effort = args.target_effort;
+      if (args.structure !== undefined) patch.structure = args.structure;
+      if (args.intensity) patch.intensity = args.intensity;
       must(await db.from('planned_sessions').update(patch).eq('id', args.session_id), 'update session');
       if (args.exercises) {
         must(await db.from('planned_exercises').delete().eq('session_id', args.session_id), 'clear exercises');

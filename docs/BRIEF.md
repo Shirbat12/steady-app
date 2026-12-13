@@ -24,7 +24,7 @@ Steady is a personal training app where an **AI coach ("Coach") is the trainer**
 | Deload (2026-12-13) | An overdue deload is a **warning** for the coach, never a block |
 | At-risk nutrition (2026-12-13) | **Removed**: no `nutrition_at_risk` flag, no hidden numbers, no eating-related red-flag category. Single-user decision; revisit before anyone else uses the app |
 | Audit (2026-12-13) | Every coach write records `coach_changes`. Plan and nutrition writes need why + science; messages, check-ins and reviews get an automatic why. A paused coach may still send `chat` messages |
-| Training types (2026-12-13) | Multi-sport: running (race prep; Coach writes the full race plan), pilates and yoga (Coach schedules and counts them, no routines), plus strength. Design in progress, see STATUS.md |
+| Training types (2026-12-13) | Multi-sport: running (race prep; Coach writes the full race plan), pilates and yoga (Coach schedules and counts them, no routines), plus strength. Up to 2 sessions a day; at least 1 easy day (rest or yoga only). Rules in section 5 |
 
 ## 3. Architecture and stack
 
@@ -50,17 +50,17 @@ All tables have `athlete_id uuid` (FK to `auth.users`) unless noted. RLS: athlet
 | Table | Key columns / notes |
 | --- | --- |
 | `profiles` | sex, birth_date, height_cm, weight_kg, goal (strength, fat_loss, muscle_gain, pain_free, habit, performance), experience, activity_level |
-| `settings` | days_per_week, session_minutes, preferred_days[], training_time (morning, midday, evening, **varies**), meals_per_day (**3**), meal_hours[] (8,13,19), training_location, equipment[], dietary_tags[], units, reminder_times[], quiet_hours, coach_name, coach_personality, missed_session_style, explain_science, limits (jsonb: owner-editable guardrail limits) |
+| `settings` | days_per_week, session_minutes, preferred_days[], training_time (morning, midday, evening, **varies**), meals_per_day (**3**), meal_hours[] (8,13,19), training_location, equipment[], dietary_tags[], units, reminder_times[], quiet_hours, coach_name, coach_personality, missed_session_style, explain_science, limits (jsonb: owner-editable guardrail limits), weekly_targets (jsonb: min-max sessions per type), session_minutes_by_type (jsonb), race_name, race_date, race_distance_km, race_goal_time, running_weekly_km, running_longest_km, running_recent_race |
 | `intake_answers` | question_key, answer jsonb (raw onboarding answers) |
 | `health_flags` | source (health_screen, red_flag, owner), description, status open/cleared. **Any open flag blocks publishing** |
 | `injuries` | body_area, notes, excluded_exercise_ids[], active |
 | `exercises` (shared) | id slug, name, pattern, muscle_groups[], equipment[], level, increment_kg, cues[3], demo_url, is_timed |
 | `plans` | week_start, status draft/published/superseded, is_deload, summary, why, science, check_result jsonb. Unique published per week |
-| `planned_sessions` | plan_id, date, planned_start (nullable), title, purpose, duration_min, short_version_min, status, why, science |
+| `planned_sessions` | plan_id, date, **type** (strength, run, pilates, yoga), planned_start (nullable), title, purpose, duration_min, short_version_min, status, why, science; runs: run_type (easy, recovery, long, tempo, intervals, race), distance_km, target_effort, structure; pilates/yoga: intensity |
 | `planned_exercises` | session_id, exercise_id, position, sets, rep_min, rep_max, load_kg, rest_s, in_short_version |
 | `workout_logs` | planned_session_id, started_at, ended_at, overall_feel, garmin_activity_id, coach_reviewed_at |
 | `set_logs` | workout_log_id, exercise_id, set_number, load_kg, reps, duration_s, effort (easy, good, hard), rpe, is_warmup, pain_flag, pain_note, `client_id` (idempotency for offline-first) |
-| `garmin_activities` | id (Garmin), type, start_time, duration_s, avg_hr, max_hr, calories, training_load, raw jsonb |
+| `garmin_activities` | id (Garmin), type, start_time, duration_s, distance_m, avg_hr, max_hr, calories, training_load, raw jsonb |
 | `daily_health` | date, sleep_minutes, sleep_score, resting_hr, hrv_ms, stress_avg, steps, total_kcal, active_kcal |
 | `body_measurements` | measured_on, weight_kg, waist_cm |
 | `nutrition_targets` | kcal, protein_g, carbs_g, fat_g, bmr, burn_kcal, burn_source, explanation[], why, science, active (one active) |
@@ -94,7 +94,11 @@ A trigger on `auth.users` insert creates `profiles`, `settings`, `coach_state` r
 
 **Plan guardrails** (`checkPlan`, refuse publish/update on any violation)
 - Coach paused → refuse. Open health flag → refuse.
-- Sessions inside the week; sessions <= days_per_week; at least 1 rest day; duration <= session_minutes + 5.
+- Sessions inside the week; training days <= days_per_week; <= 2 sessions per day; at least 1 easy day (rest, or yoga only); duration <= session length for its type (or session_minutes) + 5.
+- Session shape: strength has exercises; runs have run_type + distance_km; pilates and yoga have neither (malformed drafts are not saved).
+- Sessions per type within settings.weekly_targets (above max = refuse, below min = warning).
+- Running: <= 2 hard runs (tempo, intervals, race) per week, never on consecutive days; weekly running km +10% max vs last week; long run <= max(+10%, +1.5 km) vs the longest run in the last 3 weeks; long run > 60% of the week's km = warning; race within 2 weeks and volume not down = taper warning. Running history: last published plan, else Garmin runs, else the athlete's estimate in Settings.
+- Strength rules below apply to strength sessions only.
 - No excluded exercises (active injuries + any exercise with a pain flag in the last 14 days).
 - Load jump vs heaviest working load in last 28 days: max(2.5 kg, min(+10%, +5 kg)).
 - Weekly total sets +20% max vs previous published week (unless deload).
@@ -140,7 +144,7 @@ Owner-only actions (console, not tools): resume coach, clear health flag, undo a
 
 **Design reference** (owner can share screenshots): mockups in the "Steady app screens and website sketch" design canvas; UX rules in "Personal training app: UX profile and product blueprint". Visual system: dark-first. Background #0E1013, surface #181B20, raised #22262D, text #F4F5F7 / #9BA1AB, **action lime #D4FF3A** (primary actions only), **coach violet #A594FF** (everything from Coach), success #3DDC97, caution #FFB547. Inter, tabular numbers, 8 pt grid, 56 pt primary buttons, tap targets >= 44 px.
 
-Screens: Onboarding (one question per screen, ends in first workout) · Today (weekly goal ring, coach note, today's session, week strip) · Workout preview (purpose, swaps, short version, "Why this changed") · **Logger** (pre-filled target vs last, one-tap Done set, auto rest timer ±15/skip, effort tap, offline-first save) · Summary (PRs, what improved, feel rating) · **Nutrition** (3 meal cards: target vs logged; log by repeat, quick macros, barcode via Open Food Facts, search via USDA FoodData Central; neutral wording, no red "over" warnings) · Coach chat (text, voice note, form-check video, pinned check-in) · Progress (consistency first, strength trends, PRs, body data hidden by default) · **Settings** (every onboarding answer: goal, days, minutes, training time, meals per day, meal hours, equipment, injuries, dietary tags, reminders, quiet hours, Garmin key, coach persona fields) · `/console` (owner: coach change log with why/science and Undo, open concerns, pause/resume, clear flags).
+Screens: Onboarding (one question per screen, ends in first workout) · Today (weekly goal ring per type, coach note, today's sessions (up to 2), week strip with type icons) · Workout preview (purpose, swaps, short version, "Why this changed") · **Logger** (pre-filled target vs last, one-tap Done set, auto rest timer ±15/skip, effort tap, offline-first save) · Summary (PRs, what improved, feel rating) · **Nutrition** (3 meal cards: target vs logged; log by repeat, quick macros, barcode via Open Food Facts, search via USDA FoodData Central; neutral wording, no red "over" warnings) · Coach chat (text, voice note, form-check video, pinned check-in) · Run and class sessions (run: type, distance, effort, structure, then mark done or let Garmin match it; pilates/yoga: mark done) · Progress (consistency first, weekly running km and long run, strength trends, PRs, race countdown, body data hidden by default) · **Settings** (every onboarding answer: goal, days, minutes, weekly sessions per type, minutes per type, race (name, date, distance, goal time), running level, training time, meals per day, meal hours, equipment, injuries, dietary tags, reminders, quiet hours, Garmin key, coach persona fields, and the owner's guardrail limits) · `/console` (owner: coach change log with why/science and Undo, open concerns, pause/resume, clear flags).
 
 PWA: manifest, service worker, offline queue for set and meal logs, web push (iOS requires the app added to the Home Screen and a user tap to subscribe).
 

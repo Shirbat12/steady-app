@@ -84,6 +84,13 @@ async function main() {
   const wrong = await fetch(`${base}/mcp/not-the-secret`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   check('wrong secret path is rejected with 404', wrong.status === 404, wrong.status);
 
+  // Known starting state for the strength-only sections (dev test user only).
+  await db.from('settings').update({
+    days_per_week: 3, session_minutes: 45, limits: {}, weekly_targets: {}, session_minutes_by_type: {},
+    race_name: null, race_date: null, race_distance_km: null, race_goal_time: null,
+    running_weekly_km: null, running_longest_km: null, running_recent_race: null,
+  }).eq('athlete_id', athleteId);
+
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/${secret}`)));
 
   console.log('2. Tools list');
@@ -166,6 +173,72 @@ async function main() {
   const tooLong = await call('update_session', { session_id: sid, duration_min: 90, why: 'Smoke test: too long.', science: 'Ninety minutes is above the athlete\'s session limit, so this must be refused.' });
   check('update_session refuses a session over the athlete\'s limit', tooLong.isError && /refused/i.test(tooLong.text), tooLong.text.slice(0, 200));
 
+  console.log('6b. Multi-sport week (runs, pilates, yoga, strength)');
+  // The owner's pattern (2026-12-13): runs 3-4 (race prep), pilates 2-4, yoga 1-2, strength 0-2.
+  await db.from('settings').update({
+    days_per_week: 7,
+    weekly_targets: { run: { min: 3, max: 4 }, pilates: { min: 2, max: 4 }, yoga: { min: 1, max: 2 }, strength: { min: 0, max: 2 } },
+    session_minutes_by_type: { run: 120, pilates: 60, yoga: 75, strength: 60 },
+    race_name: 'Smoke test half marathon', race_date: plus(week, 98), race_distance_km: 21.1, race_goal_time: '1:59:00',
+    running_weekly_km: 27, running_longest_km: 12,
+  }).eq('athlete_id', athleteId);
+  const w2 = plus(week, 14);
+  const w3 = plus(week, 21);
+  const runS = (day: number, run_type: string, distance_km: number, duration_min: number, extra: Record<string, unknown> = {}) => ({
+    date: plus(w2, day), type: 'run', title: `${run_type[0]!.toUpperCase()}${run_type.slice(1)} run`, purpose: 'Race preparation', duration_min, run_type, distance_km, ...extra,
+  });
+  const classS = (day: number, type: 'pilates' | 'yoga', duration_min: number, intensity: string) => ({
+    date: plus(w2, day), type, title: type === 'yoga' ? 'Yoga' : 'Pilates', purpose: type === 'yoga' ? 'Recovery and mobility' : 'Core and control', duration_min, intensity,
+  });
+  const typicalWeek = [
+    classS(0, 'pilates', 50, 'moderate'),
+    runS(0, 'easy', 5, 35, { target_effort: 'RPE 3-4, conversational' }),
+    { date: plus(w2, 1), type: 'strength', title: 'Strength basics', purpose: 'Build strength for running', duration_min: 45, exercises: [ex('goblet_squat'), ex('rdl_db'), ex('one_arm_row')] },
+    runS(2, 'intervals', 6, 45, { structure: '10 min easy, 6 x 400 m @ 5k pace w/ 90 s jog, 10 min easy', target_effort: '5k pace' }),
+    classS(3, 'pilates', 50, 'moderate'),
+    runS(4, 'easy', 5, 35),
+    runS(5, 'long', 12, 80, { target_effort: 'Easy, conversational' }),
+    classS(6, 'yoga', 60, 'easy'),
+  ];
+  const multi = await call('draft_week', {
+    week_start: w2,
+    summary: 'Race prep: 4 runs (28 km), 2 pilates, 1 yoga, 1 strength.',
+    why: 'Steady running build with recovery around it.',
+    science: 'Most running is easy so the body adapts without excess fatigue; one interval session builds speed, and yoga on Sunday keeps a true easy day.',
+    sessions: typicalWeek,
+  });
+  check('typical multi-sport week passes guardrails', !multi.isError && multi.data?.guardrails?.ok === true, multi.data?.guardrails ?? multi.text.slice(0, 300));
+  const multiPub = await call('publish_week', { plan_id: multi.data?.plan_id });
+  check('multi-sport week publishes', !multiPub.isError && multiPub.data?.status === 'published', multiPub.text.slice(0, 200));
+  const stored = await db.from('planned_sessions').select('type, run_type, distance_km, structure, intensity').eq('plan_id', multi.data?.plan_id);
+  const types = (stored.data ?? []).map((s: any) => s.type).sort().join(',');
+  const intervals = (stored.data ?? []).find((s: any) => s.run_type === 'intervals');
+  check('sessions are stored with their type and run details', types === 'pilates,pilates,run,run,run,run,strength,yoga' && Number(intervals?.distance_km) === 6 && /400 m/.test(intervals?.structure ?? ''), stored.data);
+
+  const jump = await call('draft_week', {
+    week_start: w3, summary: 'Too big a jump in the long run.', why: 'Smoke test: long run 12 to 16 km.',
+    science: 'Growing the long run by a third in one week raises injury risk, so guardrails must refuse it.',
+    sessions: typicalWeek.map((s: any) => ({ ...s, date: plus(s.date, 7), ...(s.run_type === 'long' ? { distance_km: 16, duration_min: 110 } : {}) })),
+  });
+  const jumpCodes: string[] = (jump.data?.guardrails?.violations ?? []).map((v: any) => v.code);
+  check('long run 12 -> 16 km is refused (LONG_RUN_JUMP)', jumpCodes.includes('LONG_RUN_JUMP'), jumpCodes);
+  check('weekly running 28 -> 32 km is refused (RUN_VOLUME_JUMP)', jumpCodes.includes('RUN_VOLUME_JUMP'), jumpCodes);
+
+  const plansBefore = (await db.from('plans').select('id', { count: 'exact', head: true }).eq('athlete_id', athleteId)).count;
+  const malformed = await call('draft_week', {
+    week_start: w3, summary: 'A run without a distance.', why: 'Smoke test: malformed run.',
+    science: 'Running rules need the distance of every run, so this draft must not be saved.',
+    sessions: [{ date: w3, type: 'run', title: 'Mystery run', purpose: 'No distance given', duration_min: 30, run_type: 'easy' }],
+  });
+  const plansAfter = (await db.from('plans').select('id', { count: 'exact', head: true }).eq('athlete_id', athleteId)).count;
+  check('a run without distance is refused and nothing is saved', malformed.isError && /BAD_SESSION/.test(malformed.text) && plansBefore === plansAfter, { text: malformed.text.slice(0, 200), plansBefore, plansAfter });
+
+  const longRow = await db.from('planned_sessions').select('id').eq('plan_id', multi.data?.plan_id).eq('run_type', 'long').single();
+  const longer = await call('update_session', { session_id: longRow.data?.id, distance_km: 13, duration_min: 88, why: 'Long run +1 km.', science: 'A small step in the long run builds endurance while keeping injury risk low.' });
+  check('update_session: long run 12 -> 13 km is accepted', !longer.isError && longer.data?.updated === true, longer.text.slice(0, 300));
+  const tooLongRun = await call('update_session', { session_id: longRow.data?.id, distance_km: 20, duration_min: 130, why: 'Smoke test: too long.', science: 'Twenty kilometres is far beyond the longest recent run, so this must be refused.' });
+  check('update_session: long run 13 -> 20 km is refused', tooLongRun.isError && /LONG_RUN_JUMP/.test(tooLongRun.text), tooLongRun.text.slice(0, 300));
+
   console.log('7. Nutrition targets');
   const setT = await call('set_nutrition_targets', { kcal: 2340, protein_g: 148, carbs_g: 280, fat_g: 70, why: 'Starting targets for fat loss.', science: 'A 15% deficit from estimated daily burn loses fat steadily while protein at 1.8 g/kg protects muscle.' });
   check('set_nutrition_targets saves the calculated targets', !setT.isError && setT.data?.saved === true, setT.text);
@@ -202,7 +275,8 @@ async function main() {
     check(`${tool} is recorded in coach_changes`, recorded.has(tool), [...recorded]);
   }
   const refusedLogged = (changes.data ?? []).filter((r: any) => r.tool === 'update_session').length;
-  check('refused update_session is NOT recorded (only the accepted one)', refusedLogged === 1, refusedLogged);
+  // 4 update_session calls: 2 accepted (shorter Monday, long run 13 km), 2 refused (90 min, 20 km).
+  check('refused update_session calls are NOT recorded (only the 2 accepted ones)', refusedLogged === 2, refusedLogged);
 
   // Owner cleanup: resume the coach and clear the test flag (console actions, not tools).
   await db.from('coach_state').update({ paused: false, paused_reason: null }).eq('athlete_id', athleteId);

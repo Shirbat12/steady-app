@@ -31,6 +31,7 @@ export async function syncGarmin(client: GarminClient, lookbackDays = 3) {
         activity_type: a.activityType,
         start_time: a.startTime,
         duration_s: a.durationS,
+        distance_m: a.distanceM,
         avg_hr: a.avgHr,
         max_hr: a.maxHr,
         calories: a.calories,
