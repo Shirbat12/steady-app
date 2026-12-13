@@ -72,6 +72,12 @@ export function splitIntoMeals(day: MacroTargets, opts: MealSplitOptions): MealT
   const protein = apportion(day.proteinG, Array(n).fill(1));
   const carbs = apportion(day.carbsG, labels.map((_, i) => CARB_WEIGHTS[role(i)]));
   const fat = apportion(day.fatG, labels.map((_, i) => FAT_WEIGHTS[role(i)]));
+  // Daily macros are rounded, so their 4/4/9 kcal rarely equals day.kcal exactly. Split the
+  // daily kcal in proportion to each meal's macro kcal so meal totals equal the target.
+  const kcal = apportion(
+    day.kcal,
+    labels.map((_, i) => (protein[i] ?? 0) * 4 + (carbs[i] ?? 0) * 4 + (fat[i] ?? 0) * 9),
+  );
 
   return labels.map((label, i) => {
     const p = protein[i] ?? 0;
@@ -84,7 +90,7 @@ export function splitIntoMeals(day: MacroTargets, opts: MealSplitOptions): MealT
       proteinG: p,
       carbsG: c,
       fatG: f,
-      kcal: p * 4 + c * 4 + f * 9,
+      kcal: kcal[i] ?? 0,
       ...(r === 'pre' ? { role: 'pre_workout' as const } : r === 'post' ? { role: 'post_workout' as const } : {}),
     };
   });

@@ -63,6 +63,22 @@ describe('per-meal split', () => {
     expect(meals.reduce((a, m) => a + m.carbsG, 0)).toBe(280);
     expect(meals.reduce((a, m) => a + m.fatG, 0)).toBe(70);
   });
+
+  // Daily macros are rounded, so 4/4/9 kcal per gram (148*4 + 280*4 + 70*9 = 2342) does not equal
+  // the daily kcal target (2340). Meal kcal must still add up to the daily target exactly.
+  it.each([
+    ['rest day, 3 meals', 3, 'rest' as const, null],
+    ['training, time unknown, 3 meals', 3, 'training' as const, null],
+    ['training, post-workout dinner, 3 meals', 3, 'training' as const, 2],
+    ['training, post-workout lunch, 4 meals', 4, 'training' as const, 1],
+    ['rest day, 5 meals', 5, 'rest' as const, null],
+  ])('meal kcal add up to the daily kcal exactly (%s)', (_label, n, dayType, post) => {
+    const meals = splitIntoMeals(day, { mealsPerDay: n, dayType, postWorkoutSlot: post });
+    expect(meals.reduce((a, m) => a + m.kcal, 0)).toBe(2340);
+    expect(meals.reduce((a, m) => a + m.proteinG, 0)).toBe(148);
+    // Each meal's kcal stays close to what its macros imply (within rounding).
+    for (const m of meals) expect(Math.abs(m.kcal - (m.proteinG * 4 + m.carbsG * 4 + m.fatG * 9))).toBeLessThanOrEqual(5);
+  });
 });
 
 describe('nutrition guardrails', () => {

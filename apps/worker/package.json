@@ -1,14 +1,14 @@
-{
+﻿{
   "name": "@steady/worker",
   "version": "0.1.0",
   "private": true,
   "description": "Scheduled jobs: Garmin sync (personal API key, pull-only), activity matching, web push for new coach messages.",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file=../../.env src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
-    "sync:once": "tsx src/index.ts --once",
+    "start": "node --env-file=../../.env dist/index.js",
+    "sync:once": "tsx --env-file=../../.env src/index.ts --once",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

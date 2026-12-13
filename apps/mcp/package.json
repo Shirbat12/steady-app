@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "@steady/mcp",
   "version": "0.1.0",
   "private": true,
@@ -6,11 +6,12 @@
   "type": "module",
   "main": "./dist/server.js",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch --env-file=../../.env src/server.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/server.js",
+    "start": "node --env-file=../../.env dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "inspect": "npx @modelcontextprotocol/inspector"
+    "inspect": "npx @modelcontextprotocol/inspector",
+    "smoke": "tsx --env-file=../../.env scripts/smoke.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
