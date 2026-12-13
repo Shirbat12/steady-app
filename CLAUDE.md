@@ -24,3 +24,4 @@ Read `docs/BRIEF.md` first (product, decisions, data model, rules, coach tools, 
 - `pnpm --filter @steady/web dev` (app)
 - `pnpm --filter @steady/worker sync:once` (Garmin sync once, after the client is implemented)
 - Database (needs Docker Desktop running; the Supabase CLI is a dev dependency): `pnpm exec supabase start`, then `pnpm exec supabase db reset` applies `supabase/migrations` and `supabase/seed.sql`.
+- `pnpm exec supabase test db` (pgTAP tests in `supabase/tests`: what the athlete may and may not change). Run after any migration or RLS change. Never edit an applied migration; add a new numbered one.
