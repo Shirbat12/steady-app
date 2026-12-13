@@ -2,6 +2,8 @@
 
 > This repo already contains a head start (see docs/STATUS.md). CLAUDE.md at the root holds the working rules from section 12.
 
+> **Direction change (owner, 2026-12-13).** Claude is no longer the coach. The owner's coach is **Instinct**, a separate app that plans everything. Steady is a personal training journal: it imports Instinct's files (`docs/IMPORT_FORMAT.md`) with a preview before anything changes, shows the plan, records what was done and how it felt, and shows Instinct's Coach Notes apart from the plan. One user, no login screen (passcode once per device). Sections 1, 6 and 9 and the coach parts of 5, 10 and 11 describe the retired AI-coach design and are kept for reference; `docs/STATUS.md` has the current plan.
+
 ---
 
 ## 1. Product in one paragraph
@@ -25,6 +27,10 @@ Steady is a personal training app where an **AI coach ("Coach") is the trainer**
 | At-risk nutrition (2026-12-13) | **Removed**: no `nutrition_at_risk` flag, no hidden numbers, no eating-related red-flag category. Single-user decision; revisit before anyone else uses the app |
 | Audit (2026-12-13) | Every coach write records `coach_changes`. Plan and nutrition writes need why + science; messages, check-ins and reviews get an automatic why. A paused coach may still send `chat` messages |
 | Training types (2026-12-13) | Multi-sport: running (race prep; Coach writes the full race plan), pilates and yoga (Coach schedules and counts them, no routines), plus strength. Up to 2 sessions a day; at least 1 easy day (rest or yoga only). Rules in section 5 |
+| Coach = Instinct (2026-12-13) | **Claude is not the coach.** Instinct (the owner's coach app) plans everything. Steady = training journal: import `steady.v1` files with a preview (`docs/IMPORT_FORMAT.md`), manual edits for quick fixes, Garmin sync for completed runs, Coach Notes (Instinct feedback, often in Hebrew, + suggestions) shown apart from the plan. Done sessions are never overwritten; big jumps are flagged for review, never auto-changed. The old guardrails apply only as review flags |
+| Access (2026-12-13) | One user, no login screen: a passcode entered once per device, server checks a signed cookie on every request; the browser never talks to the database |
+| Build order (2026-12-13) | 1) journal (plan vs done vs how it felt; weights and reps for strength), import + preview, Coach Notes; Garmin sync. 2) Later: new nutrition features and deeper charts (existing nutrition calculations stay) |
+| Trial (2026-12-13) | Dummy data only. First test: one dummy run; Instinct gives Hebrew feedback and proposes the next run without changing the live plan |
 
 ## 3. Architecture and stack
 
@@ -110,7 +116,7 @@ A trigger on `auth.users` insert creates `profiles`, `settings`, `coach_state` r
 
 **Red flags**: regex detector on athlete text for cardiac (chest pain, palpitations, breathless), neuro (faint, dizzy, numb), injury (sharp pain, pop, swelling, can't bear weight), pregnancy, mental health (self-harm). Each category has a fixed safe reply (never improvised). Normal soreness must not trigger.
 
-## 6. Coach tools (MCP server)
+## 6. Coach tools (MCP server): retired 2026-12-13 (code in git history, commit 1e52399)
 
 Every tool scopes to `STEADY_ATHLETE_ID`. Every write tool: refuses while the coach is paused (except `flag_concern`, `mark_workout_reviewed` and `send_message` kind `chat`), runs guardrails server-side, and records a row in `coach_changes`. Plan and nutrition writes require `why` (<= 160 chars) and `science` (plain language); messages, check-ins and reviews get an automatic why.
 
@@ -155,7 +161,7 @@ PWA: manifest, service worker, offline queue for set and meal logs, web push (iO
 - Match a Garmin activity to a `workout_logs` row by time overlap; set `garmin_activity_id`.
 - Some Garmin-calculated metrics (e.g. VO2 max) may be missing from API data; handle nulls.
 
-## 9. Coach loop
+## 9. Coach loop: retired 2026-12-13 (Instinct is the coach)
 
 - **Post-workout** (when a workout is logged and synced): review sets + heart rate → short `post_workout` message → adjust next session if needed → `mark_workout_reviewed`.
 - **Daily** (morning, scheduled): scan health trends (3+ day), unread messages, missed sessions (firm, calm accountability + concrete catch-up).
@@ -166,7 +172,7 @@ PWA: manifest, service worker, offline queue for set and meal logs, web push (iO
 
 Service-role key server-only. Coach never sees Garmin password. Health data encrypted at rest (Supabase default), minimal collection, export/delete available. Onboarding includes a PAR-Q style health screen and a "not medical advice" statement. Owner should have a qualified professional review nutrition rules before any client uses the app.
 
-## 11. Phases and acceptance criteria
+## 11. Phases and acceptance criteria (original; current plan in docs/STATUS.md)
 
 1. **Foundation**: monorepo, `packages/core` with all rules in section 5 and tests (worked example must pass), Supabase migration + RLS + seed. ✔ `pnpm test` green.
 2. **Coach tools**: MCP server with all tools in section 6. ✔ Tools list via MCP Inspector; draft → check → publish works against a dev database; a violating plan is refused; every write appears in `coach_changes`.

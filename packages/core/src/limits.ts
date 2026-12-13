@@ -36,6 +36,7 @@ export const LIMIT_BOUNDS: {
     maxLongRunIncreaseKm: { min: 0, max: 10, label: '...or by this many km, whichever is bigger' },
     longRunShareWarnPct: { min: 0.2, max: 1, label: 'Warn when the long run is more than this share of the week (0.6 = 60%)' },
     taperWeeks: { min: 0, max: 4, label: 'Weeks before a race to remind about tapering' },
+    maxWeeklyMinutesIncreasePct: { min: 0, max: 2, label: 'Flag when total training time grows more than this over last week (0.3 = +30%)' },
   },
   nutrition: {
     maxWeeklyChangePct: { min: 0, max: 0.5, label: 'Max calorie change per step (0.1 = 10%)' },

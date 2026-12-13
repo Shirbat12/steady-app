@@ -78,6 +78,8 @@ export interface PlanLimits {
   longRunShareWarnPct: number;
   /** Warn to taper when the race is within this many weeks of the plan's week. */
   taperWeeks: number;
+  /** Review flag on import when total planned minutes grow more than this over last week. */
+  maxWeeklyMinutesIncreasePct: number;
 }
 
 export const DEFAULT_PLAN_LIMITS: PlanLimits = {
@@ -96,6 +98,7 @@ export const DEFAULT_PLAN_LIMITS: PlanLimits = {
   maxLongRunIncreaseKm: 1.5,
   longRunShareWarnPct: 0.6,
   taperWeeks: 2,
+  maxWeeklyMinutesIncreasePct: 0.3,
 };
 
 export interface RunningContext {

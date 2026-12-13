@@ -1,18 +1,17 @@
 # Steady
 
-An AI-coached personal training app. **Coach** (Claude with the `steady-coach` skill) runs training and nutrition through the coach tools; the athlete uses a calm, installable iPhone web app.
+A personal training journal. The owner's coach app, **Instinct**, plans the week (running, Pilates, yoga, strength) and writes Coach Notes; Steady imports its files (with a preview before anything changes), shows the plan, and records what was actually done and how it felt. Installable on iPhone as a web app.
 
-- `docs/BRIEF.md`: full product and build brief
 - `docs/STATUS.md`: what is built and what is next
+- `docs/IMPORT_FORMAT.md`: the `steady.v1` file format for Instinct (examples in `docs/examples/`)
+- `docs/BRIEF.md`: the original brief (section 2 says what still applies)
 - `CLAUDE.md`: rules for Claude Code
-- `coach/SKILL.md`: the coach's playbook
 
 ```
-apps/web       Next.js PWA (athlete app + owner console)
-apps/mcp       Coach tools MCP server (connect in Claude as a custom connector)
-apps/worker    Garmin sync, activity matching, web push
-packages/core  Pure, tested rules: nutrition, per-meal split, guardrails, progression, red flags
-supabase/      Schema, RLS, seed exercises
+apps/web       Next.js PWA: journal, plan import, Coach Notes
+apps/worker    Garmin sync (completed runs), activity matching
+packages/core  Pure, tested rules: import checks and preview, nutrition, per-meal split, progression
+supabase/      Schema, access rules, seed exercises
 ```
 
 Quick start: copy `.env.example` to `.env`, then `pnpm install && pnpm --filter @steady/core test`.

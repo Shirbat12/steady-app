@@ -1,0 +1,30 @@
+{
+  "format": "steady.v1",
+  "source": "Instinct",
+  "generated_at": "2026-12-13T18:30:00+02:00",
+  "week": {
+    "start": "2026-12-14",
+    "summary": "Dummy week: 4 runs (28 km), 2 pilates, 1 yoga, 1 strength.",
+    "sessions": [
+      { "id": "w51-mon-pilates", "date": "2026-12-14", "type": "pilates", "title": "Pilates", "duration_min": 50, "intensity": "moderate" },
+      { "id": "w51-mon-run", "date": "2026-12-14", "type": "run", "title": "Easy run", "duration_min": 35,
+        "run": { "kind": "easy", "distance_km": 5, "target": "6:20-6:50 /km, conversational" } },
+      { "id": "w51-tue-strength", "date": "2026-12-15", "type": "strength", "title": "Strength for running", "duration_min": 45,
+        "notes": "Slow lowering, stop 2-3 reps before failure.",
+        "exercises": [
+          { "name": "Goblet squat", "sets": 3, "reps_min": 8, "reps_max": 10, "load_kg": 12, "rest_s": 90 },
+          { "name": "Romanian deadlift (dumbbells)", "sets": 3, "reps_min": 8, "reps_max": 10, "load_kg": 10, "rest_s": 90 },
+          { "name": "One-arm dumbbell row", "sets": 3, "reps_min": 10, "reps_max": 12, "load_kg": 10, "rest_s": 60 },
+          { "name": "Plank", "sets": 3, "duration_s": 40, "rest_s": 45 }
+        ] },
+      { "id": "w51-wed-run", "date": "2026-12-16", "type": "run", "title": "Intervals", "duration_min": 45,
+        "run": { "kind": "intervals", "distance_km": 6, "target": "400 m at 5k pace", "structure": "10 min easy, 6 x 400 m @ 5k pace w/ 90 s jog, 10 min easy" } },
+      { "id": "w51-thu-pilates", "date": "2026-12-17", "type": "pilates", "title": "Pilates", "duration_min": 50, "intensity": "moderate" },
+      { "id": "w51-fri-run", "date": "2026-12-18", "type": "run", "title": "Easy run", "duration_min": 35,
+        "run": { "kind": "easy", "distance_km": 5 } },
+      { "id": "w51-sat-run", "date": "2026-12-19", "type": "run", "title": "Long run", "duration_min": 80,
+        "run": { "kind": "long", "distance_km": 12, "target": "Easy, conversational" } },
+      { "id": "w51-sun-yoga", "date": "2026-12-20", "type": "yoga", "title": "Yoga", "duration_min": 60, "intensity": "easy" }
+    ]
+  }
+}

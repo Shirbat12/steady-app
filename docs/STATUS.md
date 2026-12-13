@@ -1,27 +1,25 @@
 # Status (updated 2026-12-13)
 
-**Phase 1 (Foundation): done.** Core tests pass, `pnpm typecheck` clean, migrations and seed applied to local Supabase (Postgres 17).
-**Phase 2 (Coach tools): done, including multi-sport.** `pnpm --filter @steady/mcp smoke` passes 44/44 against local Supabase: tools list, draft → check → publish, violating plans refused, owner limits, multi-sport week (runs, pilates, yoga, strength), running rules, paused coach, every write in `coach_changes`.
-**Next: phase 3 (app shell).**
+**Direction (owner, 2026-12-13):** Steady is a personal training journal. The coach is **Instinct** (a separate app); Steady imports its plan and Coach Notes files with a preview, shows the plan, and records what was done and how it felt. The old AI-coach server (`apps/mcp`) and `coach/SKILL.md` were set aside (git history, commit `1e52399`).
 
 | Part | State | Notes |
 | --- | --- | --- |
-| `packages/core` | **Done, tested** (46 tests) | Nutrition engine, per-meal split (meal kcal add up exactly), nutrition + plan guardrails incl. session types and running rules, owner limits (`parseOwnerLimits`), progression, red flags, Garmin activity matching |
-| `supabase/migrations/0001_init.sql` | **Applied locally** | 22 tables, RLS on all of them, signup trigger |
-| `supabase/migrations/0002_tighten_athlete_updates.sql` | **Applied locally** | Column-level grants: athlete may only mark messages read, set session status, edit onboarding fields in profiles and edit settings (no insert/delete) |
-| `supabase/migrations/0003_owner_limits_remove_at_risk.sql` | **Applied locally** | `settings.limits` (owner-editable guardrail limits); `profiles.nutrition_at_risk` dropped |
-| `supabase/migrations/0004_multisport.sql` | **Applied locally** | Session `type` + run details + intensity (database refuses malformed runs); settings: weekly targets per type, minutes per type, race, running level; `garmin_activities.distance_m` |
-| `supabase/tests/athlete_permissions.test.sql` | **19/19 pass** | pgTAP; run `pnpm exec supabase test db` |
-| `supabase/seed.sql` | **Applied locally** | 20 starter strength exercises with 3 cues each |
-| `apps/mcp` | **21 tools, smoke test 44/44** | `pnpm --filter @steady/mcp dev` (loads root `.env`), then `pnpm --filter @steady/mcp smoke`. Local test user `athlete@steady.local`; the smoke test leaves it with a multi-sport profile and a placeholder half marathon |
-| `apps/worker` | Sync, matching and push implemented | Garmin client is a stub on purpose: implement from Garmin's personal API docs. It must fill `distanceM` (running rules use it) |
-| `apps/web` | Scaffold only, not installed or built | Layout, tokens, manifest, service worker (push), tab bar, Settings form fields, stub pages with TODOs per screen |
-| `coach/SKILL.md` | Updated 2026-12-13 | Owner limits, deload warning, paused chat, multi-sport week, running and race plan |
-
-## Known gaps
-- Logging runs, pilates and yoga in the app (phase 3) and matching them to Garmin activities by type (phase 5). Today `workout_logs` has no type; it inherits it from the planned session.
-- The owner's real race, running level and weekly targets are entered in onboarding / Settings (phase 3). Until then they can be set directly in Supabase Studio (table `settings`).
-- Owner console (phase 7) is where limits, resume coach and clear flags will live; until then use Studio.
+| `docs/IMPORT_FORMAT.md` | **Agreed format `steady.v1`** | Week plan and/or Coach Notes; examples in `docs/examples/` (dummy week, Hebrew note with a suggested run) |
+| `packages/core` | **Done, tested** (67 tests) | Import: `parseImportFile` (units, dates, duplicates, shapes, pace sanity), `previewWeek` (added/changed/removed with field changes, protection of done/hand-edited/past sessions, review flags for big jumps using the owner's limits, same/older file notices), `resolveWeekImport`, `previewNotes`. Also nutrition, per-meal split, progression, limits, Garmin matching. The old coach guardrails (`checkPlan`) are no longer used by any app |
+| `supabase/migrations/0001`-`0004` | **Applied locally** | Schema, RLS, owner limits, multi-sport sessions |
+| `supabase/migrations/0005_journal_import.sql` | **Applied locally** | `plan_imports`, `coach_notes` (server-only), session source/Instinct id/notes/hand-edit time, named exercises and timed sets, actual distance/time/HR/RPE in `workout_logs`; the public `anon` role has no access to anything |
+| `supabase/tests` | **31/31 pass** | `athlete_permissions` (19), `journal_access` (12); run `pnpm exec supabase test db` |
+| `apps/worker` | Sync, matching and push implemented | Garmin client is a stub on purpose: implement from Garmin's docs. Must fill `distanceM` |
+| `apps/web` | Scaffold only | Next step |
 
 ## Next steps
-1. Phase 3 (app shell) using the design canvas screenshots: auth, onboarding (incl. weekly targets per type, race, running level), Settings (every answer + limits), Today (up to 2 sessions a day), session preview for every type, logger (strength sets; mark runs and classes done), summary.
+1. **Journal app (`apps/web`)**, following the design screenshots (dark, lime actions, violet for Coach):
+   - Passcode once per device: `/unlock`, signed httpOnly cookie checked by middleware on every request; all data through server code with the service key.
+   - **Plan** tab: week view; Import (pick a file → preview: new / changed / removed / kept, field changes, review flags, notices → tick overrides → confirm); quick manual edits (marks the session as hand-edited).
+   - **Today**: today's sessions (up to 2), week strip, latest Coach Note.
+   - Session: strength logger (weights, reps, effort, rest timer); run and class log (distance, time, RPE, how it felt, notes).
+   - **Coach Notes** tab: Instinct's feedback (Hebrew right-to-left) and its suggestion, clearly apart from the plan; "Add to plan" goes through the same preview.
+   - **Progress**: plan vs done per week (deeper charts later).
+2. Trial with dummy data: import `docs/examples/week.json`, log the Monday easy run, import `docs/examples/notes.json`; the suggestion shows in Coach Notes and the live plan is unchanged.
+3. Hosting for the iPhone (free hosted Supabase + app hosting), then Garmin sync of completed runs (needs Garmin developer access).
+4. Later: new nutrition features, deeper charts.

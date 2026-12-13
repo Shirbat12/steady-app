@@ -1,0 +1,22 @@
+{
+  "format": "steady.v1",
+  "source": "Instinct",
+  "generated_at": "2026-12-14T20:15:00+02:00",
+  "notes": [
+    {
+      "id": "note-w51-mon-run",
+      "about": { "date": "2026-12-14", "session_id": "w51-mon-run", "type": "run" },
+      "language": "he",
+      "feedback": "ריצה קלה טובה: 5 ק\"מ בקצב 6:35 לק\"מ והדופק נשאר נמוך. כתבת שהרגליים הרגישו כבדות אחרי הפילאטיס, אז זה בדיוק הקצב הנכון. שתה מים ותן לשוקיים לנוח.",
+      "suggestion": {
+        "id": "w51-wed-run-alt",
+        "date": "2026-12-16",
+        "type": "run",
+        "title": "Lighter intervals",
+        "duration_min": 40,
+        "notes": "אם הרגליים עדיין כבדות ביום רביעי: 5 חזרות במקום 6.",
+        "run": { "kind": "intervals", "distance_km": 5.5, "target": "400 m at 5k pace", "structure": "10 min easy, 5 x 400 m @ 5k pace w/ 90 s jog, 10 min easy" }
+      }
+    }
+  ]
+}
