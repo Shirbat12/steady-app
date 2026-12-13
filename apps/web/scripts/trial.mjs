@@ -195,5 +195,27 @@ console.log('7. A run that was not in the plan');
   check('a run without a distance is refused', bad.body.includes('How far did you run'), bad.body.slice(0, 200));
 }
 
+console.log('8. Route 3: copy the summary to the Instinct chat, paste the reply back');
+{
+  const page = await (await fetch(`${BASE}/session/${monRunId}`, { headers: { Cookie: cookie } })).text();
+  check('the logged run shows a summary to copy, with what was done and how it felt',
+    page.includes('Steady workout log') && page.includes('Done: 5.1 km · 34 min · 6:40 /km · avg HR 142 · effort 4/10 · felt just right')
+      && page.includes('Copy summary') && page.includes('sms:&amp;body='));
+  const before = await planSnapshot();
+  const reply = 'ריצה טובה. הדופק נשאר נמוך והקצב נכון לריצה קלה.';
+  const fields = { session: monRunId, feedback: reply, suggestion: 'ביום רביעי: 5 חזרות של 400 מ׳ במקום 6.' };
+  const r = await callForm('/coach/new', 'addPastedNote', [null], fields);
+  check('pasting Instinct\'s reply saves it (back to Coach Notes)', (r.redirect ?? '').includes('/coach'), r.body.slice(0, 200));
+  const notes = await rest(`coach_notes?athlete_id=eq.${ATHLETE}&source=eq.pasted&select=language,feedback,suggestion_text,suggestion_status,planned_session_id,workout_log_id`);
+  const n = notes[0];
+  check('the reply is linked to that run and its log, in Hebrew, suggestion only proposed',
+    notes.length === 1 && n.planned_session_id === monRunId && !!n.workout_log_id && n.language === 'he' && n.feedback === reply && n.suggestion_status === 'proposed', notes);
+  check('the plan did not change', (await planSnapshot()) === before);
+  const again = await callForm('/coach/new', 'addPastedNote', [null], fields);
+  check('pasting the same reply twice is refused', again.body.includes('already saved'), again.body.slice(0, 200));
+  const coach = await (await fetch(`${BASE}/coach`, { headers: { Cookie: cookie } })).text();
+  check('Coach Notes shows it right-to-left with the suggestion apart from the plan', coach.includes('הדופק נשאר נמוך') && coach.includes('from the chat') && coach.includes('5 חזרות'));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -1,6 +1,6 @@
 'use server';
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { checkPasscode } from '@/lib/passcode';
 import { signUnlock, UNLOCK_COOKIE, UNLOCK_MAX_AGE_S } from '@/lib/unlock-cookie';
@@ -23,9 +23,12 @@ export async function unlock(_prev: string | null, form: FormData): Promise<stri
     return process.env.STEADY_PASSCODE_HASH ? 'That passcode is not right.' : 'No passcode is set up yet (STEADY_PASSCODE_HASH in .env).';
   }
   failures = 0;
+  // Secure (https-only) when the app is reached over https, e.g. when hosted; plain on the home network.
+  const h = await headers();
+  const https = (h.get('origin') ?? '').startsWith('https://') || h.get('x-forwarded-proto') === 'https';
   (await cookies()).set(UNLOCK_COOKIE, await signUnlock(), {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: https,
     sameSite: 'lax',
     path: '/',
     maxAge: UNLOCK_MAX_AGE_S,

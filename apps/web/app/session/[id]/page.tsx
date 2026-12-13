@@ -5,6 +5,8 @@ import { FEEL_LABEL, fmtDay, RUN_KIND_LABEL, STATUS_LABEL, TYPE_COLOR, TYPE_LABE
 import { athleteId, db, must, mondayOf } from '@/lib/server';
 import { startWorkout } from '../actions';
 import { ActivityLogForm } from './ActivityLogForm';
+import { SummaryActions } from '@/components/SummaryActions';
+import { summaryFor } from '@/lib/summary';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +16,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   if (!s) notFound();
   const d = await db();
   const notes = must(
-    await d.from('coach_notes').select('id, feedback, language, created_at').eq('athlete_id', athleteId()).eq('planned_session_id', s.id).order('created_at'),
+    await d.from('coach_notes').select('id, feedback, language, created_at, suggestion_text, suggestion_status').eq('athlete_id', athleteId()).eq('planned_session_id', s.id).order('created_at'),
     'notes',
   ) as any[];
   const sets = s.log
@@ -78,7 +80,10 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       {notes.map((n) => (
         <Link key={n.id} href="/coach" className="coach-card" style={{ textDecoration: 'none', color: 'inherit' }}>
           <span style={{ fontSize: 13, color: 'var(--coach)' }}>From Instinct</span>
-          <p dir="auto" lang={n.language} style={{ margin: '6px 0 0' }}>{n.feedback}</p>
+          <p dir="auto" lang={n.language} style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{n.feedback}</p>
+          {n.suggestion_text && n.suggestion_status === 'proposed' && (
+            <p dir="auto" lang={n.language} className="muted" style={{ margin: '8px 0 0', fontSize: 14, whiteSpace: 'pre-wrap' }}>Suggestion (not in your plan): {n.suggestion_text}</p>
+          )}
         </Link>
       ))}
 
@@ -91,6 +96,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       ) : (
         <ActivityLogForm sessionId={s.id} isRun={s.type === 'run'} log={s.log} plannedMin={s.durationMin} plannedKm={s.run?.distanceKm ?? null} />
       )}
+
+      {(s.log?.endedAt || s.status === 'skipped' || (s.log && s.type !== 'strength')) && <SummaryActions text={await summaryFor(s)} sessionId={s.id} />}
 
       <Link href={`/session/${s.id}/edit`} style={{ textAlign: 'center', color: 'var(--text-2)', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         Edit this session

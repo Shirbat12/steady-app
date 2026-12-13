@@ -10,7 +10,7 @@ export default async function CoachNotesPage() {
   const d = await db();
   const notes = must(
     await d.from('coach_notes')
-      .select('id, about_date, about_type, language, feedback, suggestion, suggestion_status, read_at, created_at, planned_sessions(id, title)')
+      .select('id, about_date, about_type, language, feedback, suggestion, suggestion_text, suggestion_status, source, read_at, created_at, planned_sessions(id, title)')
       .eq('athlete_id', athleteId()).order('about_date', { ascending: false }).order('created_at', { ascending: false }).limit(30),
     'notes',
   ) as any[];
@@ -27,8 +27,10 @@ export default async function CoachNotesPage() {
         </div>
       </div>
 
+      <Link className="btn-primary" href="/coach/new">＋ Paste Instinct&apos;s reply</Link>
+
       {notes.length === 0 && (
-        <p className="muted">No notes yet. They arrive in an Instinct file: Plan → Import from Instinct.</p>
+        <p className="muted">No notes yet. Log a workout, send its summary to Instinct, then paste the reply here.</p>
       )}
 
       {notes.map((n) => {
@@ -39,11 +41,23 @@ export default async function CoachNotesPage() {
               About {n.planned_sessions ? (
                 <Link href={`/session/${n.planned_sessions.id}`} style={{ color: 'var(--text-2)' }}>{n.planned_sessions.title}</Link>
               ) : n.about_type ? TYPE_LABEL[n.about_type as keyof typeof TYPE_LABEL].toLowerCase() : 'a workout'} · {fmtDay(n.about_date)}
+              {n.source === 'pasted' ? ' · from the chat' : ' · from a file'}
               {!n.read_at && <span style={{ color: 'var(--coach)' }}> · new</span>}
             </span>
             <div className="coach-card">
-              <p dir="auto" lang={n.language} style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>{n.feedback}</p>
+              <p dir="auto" lang={n.language} style={{ margin: 0, fontSize: 17, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{n.feedback}</p>
             </div>
+            {n.suggestion_text && n.suggestion_status === 'proposed' && (
+              <div className="card" style={{ border: '1px dashed var(--coach)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 13, color: 'var(--coach)', fontWeight: 600 }}>SUGGESTION · NOT IN YOUR PLAN</span>
+                <p dir="auto" lang={n.language} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{n.suggestion_text}</p>
+                <form action={dismissSuggestion.bind(null, n.id)}>
+                  <button style={{ minHeight: 44, width: '100%', borderRadius: 14, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-2)', fontSize: 15 }}>
+                    Dismiss suggestion
+                  </button>
+                </form>
+              </div>
+            )}
             {s && n.suggestion_status === 'proposed' && (
               <div className="card" style={{ border: '1px dashed var(--coach)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--coach)', fontWeight: 600 }}>SUGGESTION · NOT IN YOUR PLAN</span>
