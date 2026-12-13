@@ -1,0 +1,154 @@
+/**
+ * Dummy-data trial, end to end through the app's real server actions (the same requests the
+ * browser makes). Needs: local Supabase, `pnpm build`, `pnpm start` (port 3000), root .env with a
+ * dev passcode. Run on a fresh local database (supabase db reset + owner user): it imports
+ * docs/examples/*.json.
+ *
+ *   TRIAL_PASSCODE=<dev passcode> pnpm --filter @steady/web trial
+ *
+ * Steps (owner's trial plan, 2026-12-13): import the dummy week; log the Monday easy run with how
+ * it felt; import Instinct's Hebrew note with a suggested next run; the live plan must not change.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const root = (p) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
+process.loadEnvFile(root('.env'));
+const BASE = process.env.TRIAL_BASE_URL ?? 'http://localhost:3000';
+const PASSCODE = process.env.TRIAL_PASSCODE;
+const ATHLETE = process.env.STEADY_ATHLETE_ID;
+const SB = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY };
+if (!PASSCODE) throw new Error('Set TRIAL_PASSCODE');
+
+// Action ids from the build.
+const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../.next/server/server-reference-manifest.json', import.meta.url)), 'utf8'));
+const actionId = (name) => Object.entries(manifest.node).find(([, v]) => v.exportedName === name)?.[0];
+
+let cookie = '';
+let passed = 0;
+let failed = 0;
+function check(name, ok, detail) {
+  if (ok) passed++;
+  else failed++;
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}`);
+  if (!ok && detail !== undefined) console.log('        ', typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 600));
+}
+
+/** Call a server action with plain JSON arguments; returns its result. */
+async function call(page, name, args) {
+  const res = await fetch(`${BASE}${page}`, {
+    method: 'POST',
+    headers: { 'Next-Action': actionId(name), 'Content-Type': 'text/plain;charset=UTF-8', Accept: 'text/x-component', Origin: BASE, Cookie: cookie },
+    body: JSON.stringify(args),
+  });
+  return parseRsc(await res.text(), res.status);
+}
+
+/** Call a form action (args before the form, then the form fields), as useActionState does. */
+async function callForm(page, name, args, fields) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(`_1_${k}`, String(v)); // React reply encoding: _<part>_<field>
+  form.append('0', JSON.stringify([...args, '$K1']));
+  const res = await fetch(`${BASE}${page}`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Next-Action': actionId(name), Accept: 'text/x-component', Origin: BASE, Cookie: cookie },
+    body: form,
+  });
+  const set = res.headers.get('set-cookie');
+  if (set) cookie = set.split(';')[0];
+  return { status: res.status, redirect: res.headers.get('x-action-redirect'), body: await res.text() };
+}
+
+function parseRsc(text, status) {
+  const line = text.split('\n').find((l) => l.startsWith('1:'));
+  if (!line) throw new Error(`No action result (HTTP ${status}): ${text.slice(0, 300)}`);
+  return JSON.parse(line.slice(2));
+}
+
+async function rest(path) {
+  const r = await fetch(`${SB.url}/rest/v1/${path}`, { headers: { apikey: SB.key, Authorization: `Bearer ${SB.key}` } });
+  return r.json();
+}
+
+const weekText = readFileSync(root('docs/examples/week.json'), 'utf8');
+const notesText = readFileSync(root('docs/examples/notes.json'), 'utf8');
+const planSnapshot = async () =>
+  JSON.stringify(await rest(`planned_sessions?athlete_id=eq.${ATHLETE}&select=id,date,type,title,duration_min,distance_km,run_type,status,external_id,notes&order=date,position`));
+
+console.log('1. Access');
+{
+  const r = await callForm('/unlock', 'unlock', [null], { passcode: 'wrong-passcode' });
+  check('a wrong passcode does not unlock', !cookie, r.status);
+  await callForm('/unlock', 'unlock', [null], { passcode: PASSCODE });
+  check('the passcode unlocks this device (signed cookie set)', cookie.startsWith('steady_unlocked=v1.'), cookie.slice(0, 30));
+  const today = await fetch(`${BASE}/`, { headers: { Cookie: cookie }, redirect: 'manual' });
+  check('Today opens with the cookie', today.status === 200, today.status);
+}
+
+console.log('2. Import the dummy week');
+let monRunId;
+{
+  const p = await call('/plan/import', 'previewImport', [weekText]);
+  check('preview: 8 new sessions, nothing else', p.ok && p.week.counts.added === 8 && p.week.counts.changed === 0, p);
+  check('preview: no big-jump flags for the usual week', p.ok && p.week.flags.length === 0, p.week?.flags);
+  const before = await planSnapshot();
+  check('preview saves nothing to the plan', before === '[]', before.slice(0, 200));
+  const c = await call('/plan/import', 'confirmImport', [p.importId, []]);
+  check('confirm applies 8 new sessions', c.ok && c.inserted === 8, c);
+  const sessions = JSON.parse(await planSnapshot());
+  check('the plan now has 8 sessions of all four types', sessions.length === 8 && new Set(sessions.map((s) => s.type)).size === 4, sessions.length);
+  monRunId = sessions.find((s) => s.external_id === 'w51-mon-run')?.id;
+
+  const again = await call('/plan/import', 'previewImport', [weekText]);
+  check('the same file again: 0 changes and a "same file" notice',
+    again.ok && again.week.counts.unchanged === 8 && again.week.notices.some((n) => n.code === 'SAME_FILE'), again.week);
+  await call('/plan/import', 'discardImport', [again.importId]);
+}
+
+console.log('3. Log the Monday easy run');
+{
+  const r = await callForm(`/session/${monRunId}`, 'logActivity', [monRunId, null], {
+    status: 'done', distance_km: '5.1', duration_min: '34', avg_hr: '142', rpe: '4', feel: 'just_right',
+    notes: 'הרגליים הרגישו כבדות אחרי הפילאטיס',
+  });
+  check('log saved (redirect back to the session)', r.redirect?.includes(`/session/${monRunId}`) ?? false, r.status);
+  const [log] = await rest(`workout_logs?planned_session_id=eq.${monRunId}&select=distance_km,duration_min,rpe,overall_feel,notes,type`);
+  check('what was done is stored: 5.1 km, 34 min, effort 4, just right, Hebrew note',
+    Number(log?.distance_km) === 5.1 && log?.duration_min === 34 && log?.rpe === 4 && log?.overall_feel === 'just_right' && log?.notes?.includes('פילאטיס'), log);
+  const bad = await callForm(`/session/${monRunId}`, 'logActivity', [monRunId, null], { status: 'done', distance_km: '5k' });
+  check('a distance written as "5k" is refused', bad.body.includes('distance_km must be'), bad.body.slice(0, 200));
+}
+
+console.log('4. Instinct\'s Coach Note (Hebrew) with a suggested next run');
+{
+  const before = await planSnapshot();
+  const p = await call('/plan/import', 'previewImport', [notesText]);
+  check('preview: 1 new note, no plan changes', p.ok && p.notes.new.length === 1 && p.week === null, p);
+  const c = await call('/plan/import', 'confirmImport', [p.importId, []]);
+  check('confirm adds the note', c.ok && c.notesAdded === 1, c);
+  check('the live plan did not change', (await planSnapshot()) === before);
+  const [note] = await rest(`coach_notes?athlete_id=eq.${ATHLETE}&select=language,feedback,suggestion,suggestion_status,planned_session_id,workout_log_id`);
+  check('note is linked to the Monday run and its log', note?.planned_session_id === monRunId && !!note?.workout_log_id, note);
+  check('the suggestion is only proposed (Wednesday 5.5 km intervals)', note?.suggestion_status === 'proposed' && note?.suggestion?.run?.distanceKm === 5.5, note?.suggestion_status);
+  const page = await (await fetch(`${BASE}/coach`, { headers: { Cookie: cookie } })).text();
+  check('Coach Notes shows the Hebrew feedback right-to-left, apart from the plan',
+    page.includes('ריצה קלה טובה') && page.includes('dir="auto"') && page.includes('NOT IN YOUR PLAN'));
+}
+
+console.log('5. An updated week cannot overwrite the logged run');
+{
+  const raw = JSON.parse(weekText);
+  raw.generated_at = '2026-12-14T21:00:00+02:00';
+  raw.week.sessions.find((s) => s.id === 'w51-mon-run').run.distance_km = 7;
+  raw.week.sessions.find((s) => s.id === 'w51-wed-run').run.distance_km = 6.5;
+  const p = await call('/plan/import', 'previewImport', [JSON.stringify(raw)]);
+  const mon = p.week?.items.find((i) => i.key === 'w51-mon-run');
+  check('preview marks the logged Monday run as kept', mon?.protection === 'logged' && mon?.overridable === false, mon);
+  const c = await call('/plan/import', 'confirmImport', [p.importId, ['w51-mon-run']]);
+  check('confirm (even asking for Monday) updates only Wednesday', c.ok && c.updated === 1 && c.kept === 1, c);
+  const [mondayRun] = await rest(`planned_sessions?id=eq.${monRunId}&select=distance_km`);
+  check('Monday run still 5 km', Number(mondayRun?.distance_km) === 5, mondayRun);
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

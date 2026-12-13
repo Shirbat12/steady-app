@@ -20,7 +20,8 @@ Read `docs/STATUS.md` first (what is built, what is next), then `docs/IMPORT_FOR
 ## Commands
 - `pnpm install` (pnpm 10, Node >= 20)
 - `pnpm --filter @steady/core test` (core rules) · `pnpm --filter @steady/core build` (before typechecking apps that import it)
-- `pnpm --filter @steady/web dev` (app)
+- `pnpm --filter @steady/web dev` (app) · `pnpm --filter @steady/web build && pnpm --filter @steady/web start -H 127.0.0.1` (production mode, lighter)
+- `pnpm --filter @steady/web passcode <passcode>` (hash for `STEADY_PASSCODE_HASH`) · `TRIAL_PASSCODE=<dev passcode> pnpm --filter @steady/web trial` (dummy-data trial through the real server actions; fresh local database)
 - `pnpm --filter @steady/worker sync:once` (Garmin sync once, after the client is implemented)
 - Database (needs Docker Desktop running; the Supabase CLI is a dev dependency): `pnpm exec supabase start`; `pnpm exec supabase migration up` applies new migrations; `pnpm exec supabase db reset` rebuilds from zero (wipes local data).
 - Start Docker Desktop and Supabase only when working on the app; afterwards `pnpm exec supabase stop` and quit Docker Desktop. Don't leave dev servers running. WSL is capped at 4 GB in `%USERPROFILE%\.wslconfig`; analytics and edge runtime are off in `supabase/config.jsonc`.

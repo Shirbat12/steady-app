@@ -8,18 +8,14 @@
 | `packages/core` | **Done, tested** (67 tests) | Import: `parseImportFile` (units, dates, duplicates, shapes, pace sanity), `previewWeek` (added/changed/removed with field changes, protection of done/hand-edited/past sessions, review flags for big jumps using the owner's limits, same/older file notices), `resolveWeekImport`, `previewNotes`. Also nutrition, per-meal split, progression, limits, Garmin matching. The old coach guardrails (`checkPlan`) are no longer used by any app |
 | `supabase/migrations/0001`-`0004` | **Applied locally** | Schema, RLS, owner limits, multi-sport sessions |
 | `supabase/migrations/0005_journal_import.sql` | **Applied locally** | `plan_imports`, `coach_notes` (server-only), session source/Instinct id/notes/hand-edit time, named exercises and timed sets, actual distance/time/HR/RPE in `workout_logs`; the public `anon` role has no access to anything |
-| `supabase/tests` | **31/31 pass** | `athlete_permissions` (19), `journal_access` (12); run `pnpm exec supabase test db` |
+| `supabase/migrations/0006_apply_import.sql` | **Applied locally** | `steady_apply_import`: applies a confirmed import in one transaction (all or nothing), refuses to change or remove logged sessions, links notes to the session and its log; server-only |
+| `supabase/tests` | **44/44 pass** | `athlete_permissions` (19), `journal_access` (12), `apply_import` (13); run `pnpm exec supabase test db` |
 | `apps/worker` | Sync, matching and push implemented | Garmin client is a stub on purpose: implement from Garmin's docs. Must fill `distanceM` |
-| `apps/web` | Scaffold only | Next step |
+| `apps/web` | **Journal v1 built; dummy trial 21/21** | Passcode once per device (signed httpOnly cookie, checked by middleware and again by every data call; secrets verified absent from the browser bundle). Today, Plan (week view, Import with preview, overrides, confirm), session (plan vs done, run/class log, quick edit), strength logger (sets saved as you go, rest timer, effort), Coach Notes (Hebrew RTL, suggestion apart from the plan, dismiss), Progress (plan vs done, 8 weeks). Trial: `pnpm --filter @steady/web trial` |
 
 ## Next steps
-1. **Journal app (`apps/web`)**, following the design screenshots (dark, lime actions, violet for Coach):
-   - Passcode once per device: `/unlock`, signed httpOnly cookie checked by middleware on every request; all data through server code with the service key.
-   - **Plan** tab: week view; Import (pick a file → preview: new / changed / removed / kept, field changes, review flags, notices → tick overrides → confirm); quick manual edits (marks the session as hand-edited).
-   - **Today**: today's sessions (up to 2), week strip, latest Coach Note.
-   - Session: strength logger (weights, reps, effort, rest timer); run and class log (distance, time, RPE, how it felt, notes).
-   - **Coach Notes** tab: Instinct's feedback (Hebrew right-to-left) and its suggestion, clearly apart from the plan; "Add to plan" goes through the same preview.
-   - **Progress**: plan vs done per week (deeper charts later).
-2. Trial with dummy data: import `docs/examples/week.json`, log the Monday easy run, import `docs/examples/notes.json`; the suggestion shows in Coach Notes and the live plan is unchanged.
-3. Hosting for the iPhone (free hosted Supabase + app hosting), then Garmin sync of completed runs (needs Garmin developer access).
-4. Later: new nutrition features, deeper charts.
+1. Owner tries it in the browser (local): unlock, import `docs/examples/week.json`, log sessions, import `docs/examples/notes.json`.
+2. Owner's real passcode (`pnpm --filter @steady/web passcode <passcode>`, paste into `.env`).
+3. "Add to plan" for a Coach Notes suggestion (through the same preview); Settings for the owner's limits.
+4. Hosting for the iPhone (free hosted Supabase + app hosting; HTTPS, so the cookie is Secure), offline logging, then Garmin sync of completed runs (needs Garmin developer access).
+5. Later: new nutrition features, deeper charts.

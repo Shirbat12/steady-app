@@ -5,7 +5,7 @@ import { RegisterSW } from '@/components/RegisterSW';
 
 export const metadata: Metadata = {
   title: 'Steady',
-  description: 'Your training, with Coach in your pocket.',
+  description: 'Your training journal.',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Steady', statusBarStyle: 'black-translucent' },
 };

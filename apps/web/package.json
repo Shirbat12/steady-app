@@ -8,6 +8,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "passcode": "node scripts/passcode.mjs",
+    "trial": "node scripts/trial.mjs",
     "lint": "next lint"
   },
   "dependencies": {
