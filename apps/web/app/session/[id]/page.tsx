@@ -87,17 +87,22 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         </Link>
       ))}
 
+      {(s.log?.endedAt || s.status === 'skipped' || (s.log && s.type !== 'strength')) && <SummaryActions text={await summaryFor(s)} sessionId={s.id} />}
+
       {s.type === 'strength' ? (
         s.status === 'planned' || (s.log && !s.log.endedAt) ? (
           <form action={startWorkout.bind(null, s.id)}>
             <button className="btn-primary">{s.log ? 'Continue session' : '▶ Start session'}</button>
           </form>
         ) : null
+      ) : s.log || s.status === 'skipped' ? (
+        <details className="card">
+          <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 600 }}>Change what you logged</summary>
+          <ActivityLogForm sessionId={s.id} isRun={s.type === 'run'} log={s.log} plannedMin={s.durationMin} plannedKm={s.run?.distanceKm ?? null} />
+        </details>
       ) : (
         <ActivityLogForm sessionId={s.id} isRun={s.type === 'run'} log={s.log} plannedMin={s.durationMin} plannedKm={s.run?.distanceKm ?? null} />
       )}
-
-      {(s.log?.endedAt || s.status === 'skipped' || (s.log && s.type !== 'strength')) && <SummaryActions text={await summaryFor(s)} sessionId={s.id} />}
 
       <Link href={`/session/${s.id}/edit`} style={{ textAlign: 'center', color: 'var(--text-2)', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         Edit this session

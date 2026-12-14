@@ -24,11 +24,16 @@ export default async function TodayPage() {
   const weekStart = mondayOf(day);
   const { sessions } = await loadWeek(weekStart);
   const d = await db();
-  const [profile, note] = await Promise.all([
+  const [profile, note, recentRes] = await Promise.all([
     d.from('profiles').select('display_name').eq('athlete_id', athleteId()).maybeSingle(),
     d.from('coach_notes').select('feedback, language, created_at, read_at').eq('athlete_id', athleteId())
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    // Workouts done or skipped in the last 2 weeks, so a past one is always one tap away.
+    d.from('planned_sessions').select('id, date, type, title, status, plans!inner(status), coach_notes(id)')
+      .eq('athlete_id', athleteId()).eq('plans.status', 'published').in('status', ['done', 'partial', 'skipped'])
+      .gte('date', addDays(day, -14)).lte('date', day).order('date', { ascending: false }).limit(6),
   ]);
+  const recent = must(recentRes, 'recent') as any[];
   const latest = must(note, 'note');
   const name = profile.data?.display_name;
   const h = hourNow();
@@ -98,6 +103,26 @@ export default async function TodayPage() {
       <Link href="/workout/new" style={{ minHeight: 52, borderRadius: 14, border: '1px solid var(--border)', color: 'var(--text)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 600, textDecoration: 'none' }}>
         ＋ Log a workout
       </Link>
+
+      {recent.length > 0 && (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+          <h2 style={{ fontSize: 18, margin: 0 }}>Recent workouts</h2>
+          {recent.map((r) => (
+            <Link key={r.id} href={`/session/${r.id}`} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'inherit', minHeight: 52 }}>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ color: TYPE_COLOR[r.type as keyof typeof TYPE_COLOR], fontWeight: 600 }}>{TYPE_LABEL[r.type as keyof typeof TYPE_LABEL]}</span>
+                <span dir="auto"> · {r.title}</span>
+                <div className="muted" style={{ fontSize: 14 }}>
+                  {r.date === day ? 'Today' : fmtDay(r.date, { weekday: 'short', day: 'numeric', month: 'short' })}
+                  {r.status === 'skipped' ? ' · skipped' : ''}
+                  {r.coach_notes?.length ? <span style={{ color: 'var(--coach)' }}> · Instinct replied</span> : ''}
+                </div>
+              </span>
+              <span aria-hidden className="muted">›</span>
+            </Link>
+          ))}
+        </section>
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
         {Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).map((date) => {
