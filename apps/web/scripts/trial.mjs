@@ -253,5 +253,33 @@ console.log('8. Route 3: copy the summary to the Instinct chat, paste the reply 
   check('Coach Notes shows it right-to-left with the suggestion apart from the plan', coach.includes('הדופק נשאר נמוך') && coach.includes('from the chat') && coach.includes('5 חזרות'));
 }
 
+console.log('9. Claude proposes next week; the owner reviews and confirms in the app');
+{
+  // What the coach tool propose_week stores (apps/coach); here written directly, on dummy data.
+  const next = '2026-12-21';
+  const file = {
+    format: 'steady.v1', source: 'Claude', generated_at: new Date().toISOString(),
+    week: { start: next, summary: 'Dummy proposal', sessions: [
+      { id: 'c-w52-mon-run', date: next, type: 'run', title: 'Easy run', duration_min: 30, run: { kind: 'easy', distance_km: 4.5 } },
+    ] },
+  };
+  const ins = await fetch(`${SB.url}/rest/v1/plan_imports`, {
+    method: 'POST',
+    headers: { apikey: SB.key, Authorization: `Bearer ${SB.key}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify({ athlete_id: ATHLETE, file_hash: 'trial-proposal', source: 'Claude', generated_at: file.generated_at, week_start: next, raw: file, proposal: true }),
+  });
+  const [row] = await ins.json();
+  const plan = await (await fetch(`${BASE}/plan`, { headers: { Cookie: cookie } })).text();
+  check('Plan shows "Review Claude\'s plan"', plan.includes('Review Claude') && plan.includes(`/plan/review/${row?.id}`));
+  const before = await rest(`planned_sessions?athlete_id=eq.${ATHLETE}&date=eq.${next}&select=id`);
+  const review = await (await fetch(`${BASE}/plan/review/${row?.id}`, { headers: { Cookie: cookie } })).text();
+  check('the review page shows the proposed run before anything changes', review.includes('Easy run') && /From (<!-- -->)?Claude/.test(review) && before.length === 0, before);
+  const c = await call(`/plan/review/${row?.id}`, 'confirmImport', [row?.id, []]);
+  const after = await rest(`planned_sessions?athlete_id=eq.${ATHLETE}&date=eq.${next}&select=title,distance_km`);
+  check('confirming adds it to the plan', c.ok && c.inserted === 1 && after.length === 1 && Number(after[0].distance_km) === 4.5, { c, after });
+  const gone = await (await fetch(`${BASE}/plan`, { headers: { Cookie: cookie } })).text();
+  check('the banner is gone once confirmed', !gone.includes('Review Claude'));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

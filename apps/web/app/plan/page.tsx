@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { SessionRow } from '@/components/SessionRow';
 import { loadWeek } from '@/lib/data';
 import { addDays, fmtDay } from '@/lib/format';
-import { mondayOf, today } from '@/lib/server';
+import { athleteId, db, mondayOf, must, today } from '@/lib/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +10,11 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const q = (await searchParams).week;
   const weekStart = mondayOf(q && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : today());
   const { summary, sessions } = await loadWeek(weekStart);
+  // Weeks Claude proposed, waiting for review (coach tools never change the plan directly).
+  const proposals = must(
+    await (await db()).from('plan_imports').select('id, week_start').eq('athlete_id', athleteId()).eq('proposal', true).eq('status', 'previewed').order('week_start'),
+    'proposals',
+  ) as { id: string; week_start: string }[];
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const runKm = Math.round(sessions.reduce((a, s) => a + (s.run?.distanceKm ?? 0), 0) * 10) / 10;
   const done = sessions.filter((s) => s.status === 'done' || s.status === 'partial').length;
@@ -26,6 +31,13 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         </div>
         <Link href={`/plan?week=${addDays(weekStart, 7)}`} aria-label="Next week" style={navBtn}>›</Link>
       </div>
+
+      {proposals.map((p) => (
+        <Link key={p.id} href={`/plan/review/${p.id}`} className="coach-card" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 52 }}>
+          <span><strong>Review Claude&apos;s plan</strong><div className="muted" style={{ fontSize: 14 }}>Week of {fmtDay(p.week_start, { day: 'numeric', month: 'short' })} · nothing changes until you confirm</div></span>
+          <span aria-hidden>›</span>
+        </Link>
+      ))}
 
       {summary && <p dir="auto" className="muted" style={{ margin: 0, fontSize: 15 }}>{summary}</p>}
 

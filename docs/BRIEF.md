@@ -2,6 +2,8 @@
 
 > This repo already contains a head start (see docs/STATUS.md). CLAUDE.md at the root holds the working rules from section 12.
 
+> **Update (owner, 2026-12-14):** Claude is the coach again, on trial, in a lighter form: it reads the journal and writes Coach Notes and proposed weeks through `apps/coach`; the owner confirms every plan change in the app. See `docs/STATUS.md`.
+>
 > **Direction change (owner, 2026-12-13).** Claude is no longer the coach. The owner's coach is **Instinct**, a separate app that plans everything. Steady is a personal training journal: it imports Instinct's files (`docs/IMPORT_FORMAT.md`) with a preview before anything changes, shows the plan, records what was done and how it felt, and shows Instinct's Coach Notes apart from the plan. One user, no login screen (passcode once per device). Sections 1, 6 and 9 and the coach parts of 5, 10 and 11 describe the retired AI-coach design and are kept for reference; `docs/STATUS.md` has the current plan.
 
 ---

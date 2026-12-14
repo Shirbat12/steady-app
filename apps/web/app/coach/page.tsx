@@ -20,17 +20,17 @@ export default async function CoachNotesPage() {
   return (
     <main>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <span aria-hidden style={{ width: 56, height: 56, borderRadius: 28, border: '2px solid var(--coach)', background: 'var(--coach-bg)', color: 'var(--coach)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 700 }}>I</span>
+        <span aria-hidden style={{ width: 56, height: 56, borderRadius: 28, border: '2px solid var(--coach)', background: 'var(--coach-bg)', color: 'var(--coach)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 700 }}>C</span>
         <div>
           <h1>Coach Notes</h1>
-          <span className="muted" style={{ fontSize: 14 }}>Instinct&apos;s feedback, separate from your plan</span>
+          <span className="muted" style={{ fontSize: 14 }}>Your coach&apos;s feedback, separate from your plan</span>
         </div>
       </div>
 
-      <Link className="btn-primary" href="/coach/new">＋ Paste Instinct&apos;s reply</Link>
+      <Link className="btn-primary" href="/coach/new">＋ Paste a reply from Instinct</Link>
 
       {notes.length === 0 && (
-        <p className="muted">No notes yet. Log a workout, send its summary to Instinct, then paste the reply here.</p>
+        <p className="muted">No notes yet. Ask Claude to review your week, or paste a reply from Instinct.</p>
       )}
 
       {notes.map((n) => {
@@ -41,7 +41,7 @@ export default async function CoachNotesPage() {
               About {n.planned_sessions ? (
                 <Link href={`/session/${n.planned_sessions.id}`} style={{ color: 'var(--text-2)' }}>{n.planned_sessions.title}</Link>
               ) : n.about_type ? TYPE_LABEL[n.about_type as keyof typeof TYPE_LABEL].toLowerCase() : 'a workout'} · {fmtDay(n.about_date)}
-              {n.source === 'pasted' ? ' · from the chat' : ' · from a file'}
+              {n.source === 'pasted' ? ' · from the chat' : n.source === 'coach' ? ' · from Claude' : ' · from a file'}
               {!n.read_at && <span style={{ color: 'var(--coach)' }}> · new</span>}
             </span>
             <div className="coach-card">

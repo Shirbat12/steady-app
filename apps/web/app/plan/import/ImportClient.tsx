@@ -46,16 +46,16 @@ function Item({ i, chosen, toggle }: { i: PreviewItem; chosen: boolean; toggle: 
       {i.protection && i.overridable && (
         <label style={{ flexDirection: 'row', alignItems: 'center', gap: 10, color: 'var(--text)', minHeight: 44 }}>
           <input type="checkbox" checked={chosen} onChange={toggle} style={{ width: 22, minHeight: 22 }} />
-          Use Instinct&apos;s version
+          Use the new version
         </label>
       )}
     </div>
   );
 }
 
-export function ImportClient() {
+export function ImportClient({ initial }: { initial?: PreviewResult } = {}) {
   const [text, setText] = useState('');
-  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [preview, setPreview] = useState<PreviewResult | null>(initial ?? null);
   const [done, setDone] = useState<ConfirmResult | null>(null);
   const [overrides, setOverrides] = useState<Set<string>>(new Set());
   const [pending, start] = useTransition();
@@ -157,7 +157,7 @@ export function ImportClient() {
           <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 14 }}>
             {p.week!.flags.map((f, n) => <li key={n}>{f.message}</li>)}
           </ul>
-          <p className="muted" style={{ fontSize: 13, margin: '8px 0 0' }}>Nothing is changed automatically. Import as is, or ask Instinct for a new file.</p>
+          <p className="muted" style={{ fontSize: 13, margin: '8px 0 0' }}>Nothing is changed automatically. Confirm as is, or ask for a new version.</p>
         </div>
       )}
 

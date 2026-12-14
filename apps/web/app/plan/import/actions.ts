@@ -157,3 +157,28 @@ export async function discardImport(importId: string): Promise<void> {
   const d = await db();
   await d.from('plan_imports').update({ status: 'discarded' }).eq('id', importId).eq('athlete_id', athleteId()).eq('status', 'previewed');
 }
+
+/** A week Claude proposed (coach tools): the same preview as a file, shown for review. */
+export async function previewProposal(importId: string): Promise<PreviewResult | null> {
+  const d = await db();
+  const row = must(
+    await d.from('plan_imports').select('id, raw, file_hash').eq('id', importId).eq('athlete_id', athleteId())
+      .eq('proposal', true).eq('status', 'previewed').maybeSingle(),
+    'proposal',
+  ) as any;
+  if (!row) return null;
+  const parsed = parseImportFile(row.raw);
+  if (!parsed.ok) return parsed;
+  const { week, notes } = await compute(parsed.file, row.file_hash);
+  must(await d.from('plan_imports').update({ preview: { signature: signature(week, notes.new) } }).eq('id', row.id).eq('athlete_id', athleteId()), 'save preview');
+  return {
+    ok: true,
+    importId: row.id,
+    source: parsed.file.source,
+    generatedAt: parsed.file.generatedAt,
+    week,
+    summary: parsed.file.week?.summary ?? null,
+    notes,
+    warnings: parsed.warnings,
+  };
+}
