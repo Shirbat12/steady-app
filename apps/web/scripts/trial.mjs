@@ -191,8 +191,44 @@ console.log('7. A run that was not in the plan');
   const [s] = await rest(`planned_sessions?id=eq.${id}&select=type,source,status,distance_km,workout_logs(distance_km,duration_min,rpe,notes)`);
   check('saved as a done run added by you, with what you did',
     s?.type === 'run' && s?.source === 'manual' && s?.status === 'done' && Number(s?.workout_logs?.[0]?.distance_km) === 6.2 && s?.workout_logs?.[0]?.notes === 'ריצה ספונטנית', s ?? r.body.slice(0, 200));
-  const bad = await callForm('/workout/new', 'logUnplannedWorkout', [null], { type: 'run', date: today, duration_min: '40' });
-  check('a run without a distance is refused', bad.body.includes('How far did you run'), bad.body.slice(0, 200));
+  const tap = await callForm('/workout/new', 'logUnplannedWorkout', [null], { type: 'run', date: today });
+  const tapId = /\/session\/([0-9a-f-]{36})/.exec(tap.redirect ?? '')?.[1];
+  const [t] = await rest(`planned_sessions?id=eq.${tapId}&select=type,source,status,run_type,distance_km,workout_logs(distance_km,duration_min)`);
+  check('one tap "I ran today" saves a done run with no numbers yet',
+    t?.type === 'run' && t?.status === 'done' && t?.run_type === null && t?.distance_km === null && t?.workout_logs?.[0]?.distance_km === null, t ?? tap.body.slice(0, 200));
+  const page = await (await fetch(`${BASE}/session/${tapId}`, { headers: { Cookie: cookie } })).text();
+  check('its page opens and says it was added by you', page.includes('Added by you'));
+  const bad = await callForm('/workout/new', 'logUnplannedWorkout', [null], { type: 'yoga', date: today });
+  check('yoga still needs a time', bad.body.includes('How long was it'), bad.body.slice(0, 200));
+}
+
+console.log('7b. Gym: pick upper or lower, Steady builds the workout');
+{
+  const start = async (focus) => {
+    const r = await callForm('/workout/new', 'startGymWorkout', [null], { focus });
+    const id = /\/session\/([0-9a-f-]{36})\/log/.exec(r.redirect ?? '')?.[1];
+    const [s] = await rest(`planned_sessions?id=eq.${id}&select=id,title,duration_min,source,planned_exercises(exercise_id,position,sets,rep_min,rep_max,duration_s,load_kg),workout_logs(id)`);
+    return { id, s, ex: [...(s?.planned_exercises ?? [])].sort((a, b) => a.position - b.position) };
+  };
+  const a = await start('lower');
+  check('Lower body: warm-up then 5 exercises, about 45 min, opens the logger',
+    a.s?.title === 'Lower body' && a.s?.duration_min === 45 && a.ex.length === 6 && a.ex[0].exercise_id === 'warmup_flow' && a.ex[1].exercise_id === 'leg_press' && a.ex[1].load_kg === null,
+    a.ex.map((e) => e.exercise_id));
+  // Do the leg press at 40 kg and hit 12 reps on all three sets, then finish.
+  for (const n of [1, 2, 3]) {
+    await call(`/session/${a.id}/log`, 'saveSet', [{ workoutLogId: a.s.workout_logs[0].id, exerciseId: 'leg_press', exerciseName: 'Leg press', setNumber: n, loadKg: 40, reps: 12, durationS: null, effort: 'good', clientId: `trial-lp-${n}` }]);
+  }
+  await callForm(`/session/${a.id}/log`, 'finishWorkout', [a.id], { feel: 'just_right', rpe: '6', notes: '' });
+  const b = await start('lower');
+  check('the next Lower body alternates the exercises', b.ex[1]?.exercise_id === 'goblet_squat' && b.ex[2]?.exercise_id === 'hip_thrust', b.ex.map((e) => e.exercise_id));
+  await callForm(`/session/${b.id}/log`, 'finishWorkout', [b.id], { feel: 'just_right', rpe: '6', notes: '' });
+  const c = await start('lower');
+  check('back to leg press, one step heavier after hitting 12 reps on every set (40 → 45 kg)', c.ex[1]?.exercise_id === 'leg_press' && Number(c.ex[1]?.load_kg) === 45, c.ex[1]);
+  await callForm(`/session/${c.id}/log`, 'finishWorkout', [c.id], { feel: 'just_right', rpe: '6', notes: '' });
+  const u = await start('upper');
+  check('Upper body: chest press, pulldown, shoulder press, row, face pull',
+    u.ex.slice(1).map((e) => e.exercise_id).join(',') === 'chest_press_machine,lat_pulldown,machine_shoulder_press,seated_cable_row,face_pull', u.ex.map((e) => e.exercise_id));
+  await callForm(`/session/${u.id}/log`, 'finishWorkout', [u.id], { feel: 'just_right', rpe: '6', notes: '' });
 }
 
 console.log('8. Route 3: copy the summary to the Instinct chat, paste the reply back');

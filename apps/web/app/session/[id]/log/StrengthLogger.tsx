@@ -15,6 +15,7 @@ export interface LoggerExercise {
   loadKg: number | null;
   restS: number | null;
   cues: string[];
+  weighted: boolean;
   last: { loadKg: number | null; reps: number | null; durationS: number | null } | null;
   /** Sets already saved in this workout, by set number. */
   saved: Record<number, { loadKg: number | null; reps: number | null; durationS: number | null; effort: Effort | null; clientId: string }>;
@@ -135,6 +136,11 @@ export function StrengthLogger({ sessionId, workoutLogId, startedAt, exercises }
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {e.cues.map((c) => <span key={c} className="card" style={{ padding: '6px 12px', fontSize: 14 }}>{c}</span>)}
         </div>
+      )}
+      {!timed && e.weighted && e.loadKg == null && !e.last && (
+        <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+          First time: start light. Pick a weight you can lift about {e.repsMax ?? 12} times with good form, then note it; next time Steady suggests the weight.
+        </p>
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr 1fr 1fr 48px', gap: 8, alignItems: 'center', fontSize: 13 }} className="muted">

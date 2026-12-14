@@ -31,7 +31,7 @@ export default async function LogPage({ params }: { params: Promise<{ id: string
     const mine = saved.filter((x) => x.exercise_name === e.name);
     return {
       name: e.name, exerciseId: e.exerciseId, sets: e.sets, repsMin: e.repsMin, repsMax: e.repsMax, durationS: e.durationS,
-      loadKg: e.loadKg, restS: e.restS, cues: e.cues,
+      loadKg: e.loadKg, restS: e.restS, cues: e.cues, weighted: e.weighted,
       last: last ? { loadKg: last.load_kg == null ? null : Number(last.load_kg), reps: last.reps, durationS: last.duration_s } : null,
       saved: Object.fromEntries(mine.map((x) => [x.set_number, {
         loadKg: x.load_kg == null ? null : Number(x.load_kg), reps: x.reps, durationS: x.duration_s, effort: x.effort, clientId: x.client_id,

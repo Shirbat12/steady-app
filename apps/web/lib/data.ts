@@ -21,7 +21,7 @@ export interface SessionView {
   intensity: 'easy' | 'moderate' | 'hard' | null;
   notes: string | null;
   run: { kind: string; distanceKm: number; target: string | null; structure: string | null } | null;
-  exercises: (ImportExercise & { exerciseId: string | null; cues: string[]; plannedId: string })[];
+  exercises: (ImportExercise & { exerciseId: string | null; cues: string[]; plannedId: string; weighted: boolean })[];
   status: 'planned' | 'done' | 'partial' | 'skipped' | 'moved';
   editedAt: string | null;
   /** 'import' (from Instinct) or 'manual' (added in Steady, e.g. a gym workout started on the spot). */
@@ -44,7 +44,7 @@ export interface WorkoutLogView {
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 export const SESSION_SELECT =
-  '*, planned_exercises(*, exercises(name, cues)), workout_logs(id, started_at, ended_at, distance_km, duration_min, avg_hr, rpe, overall_feel, notes)';
+  '*, planned_exercises(*, exercises(name, cues, equipment)), workout_logs(id, started_at, ended_at, distance_km, duration_min, avg_hr, rpe, overall_feel, notes)';
 
 export function toSessionView(s: any): SessionView {
   const logs = [...(s.workout_logs ?? [])].sort((a: any, b: any) => b.started_at.localeCompare(a.started_at));
@@ -59,7 +59,7 @@ export function toSessionView(s: any): SessionView {
     startTime: s.planned_start ? String(s.planned_start).slice(0, 5) : null,
     intensity: s.intensity,
     notes: s.notes,
-    run: s.type === 'run' && s.run_type
+    run: s.type === 'run' && s.run_type && s.distance_km != null
       ? { kind: s.run_type, distanceKm: Number(s.distance_km), target: s.target_effort, structure: s.structure }
       : null,
     exercises: [...(s.planned_exercises ?? [])]
@@ -68,6 +68,8 @@ export function toSessionView(s: any): SessionView {
         plannedId: e.id,
         exerciseId: e.exercise_id,
         cues: e.exercises?.cues ?? [],
+        // Library equipment other than a band means a weight to choose; own exercises: unknown, assume yes.
+        weighted: e.exercises ? (e.exercises.equipment ?? []).some((x: string) => x !== 'band') : true,
         // Same key order as core's ImportExercise, so imports compare equal.
         name: e.name ?? e.exercises?.name ?? e.exercise_id,
         sets: e.sets,

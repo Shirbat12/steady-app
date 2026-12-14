@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { TYPE_COLOR } from '@/lib/format';
 import { db, must, today } from '@/lib/server';
+import { GymChoice } from './GymChoice';
 import { PickExercises } from './PickExercises';
 import { QuickLog } from './QuickLog';
 
@@ -14,10 +15,11 @@ const TABS = [
 ] as const;
 
 /** Log a workout that was not in the plan: start a gym session now, or record a run or class. */
-export default async function NewWorkoutPage({ searchParams }: { searchParams: Promise<{ type?: string }> }) {
-  const q = (await searchParams).type;
+export default async function NewWorkoutPage({ searchParams }: { searchParams: Promise<{ type?: string; own?: string }> }) {
+  const { type: q, own } = await searchParams;
+  const pickOwn = own === '1';
   const type = TABS.find((t) => t.type === q)?.type ?? 'strength';
-  const exercises = type === 'strength'
+  const exercises = type === 'strength' && pickOwn
     ? (must(await (await db()).from('exercises').select('id, name, pattern, equipment').order('pattern').order('name'), 'exercises') as any[])
     : [];
 
@@ -36,10 +38,17 @@ export default async function NewWorkoutPage({ searchParams }: { searchParams: P
       </nav>
       <p className="muted" style={{ margin: 0, fontSize: 15 }}>
         {type === 'strength'
-          ? 'Pick exercises in the order you\'ll do them, then log sets as you go.'
+          ? (pickOwn ? 'Pick exercises in the order you\'ll do them, then log sets as you go.' : 'Choose a focus. Steady picks the exercises, sets and weights, and you log as you go.')
           : 'Not in your plan? Log it here. It goes into your journal and stays even when Instinct sends a new week.'}
       </p>
-      {type === 'strength' ? <PickExercises exercises={exercises} /> : <QuickLog key={type} type={type} today={today()} />}
+      {type !== 'strength' ? <QuickLog key={type} type={type} today={today()} /> : pickOwn ? <PickExercises exercises={exercises} /> : (
+        <>
+          <GymChoice />
+          <Link href="/workout/new?type=strength&own=1" className="muted" style={{ textAlign: 'center', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            Or choose my own exercises
+          </Link>
+        </>
+      )}
     </main>
   );
 }

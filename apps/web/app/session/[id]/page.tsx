@@ -31,7 +31,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       </span>
       <h1 dir="auto">{s.title}</h1>
       <span className="muted">
-        {s.durationMin} min{s.startTime ? ` · ${s.startTime}` : ''}{s.intensity ? ` · ${s.intensity}` : ''} · {STATUS_LABEL[s.status]}
+        {s.source === 'manual' ? (s.log?.durationMin ? `${s.log.durationMin} min` : 'Added by you') : `${s.durationMin} min`}{s.startTime ? ` · ${s.startTime}` : ''}{s.intensity ? ` · ${s.intensity}` : ''} · {STATUS_LABEL[s.status]}
         {s.editedAt ? ' · edited by you' : ''}
       </span>
 
